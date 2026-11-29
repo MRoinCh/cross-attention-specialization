@@ -80,6 +80,7 @@ def export_dmft_dynamics_explorer(
 
     alphas = arr_sw["alphas"]
     gamma_dyn_mean, gamma_dyn_std = [], []
+    by_alpha = {}
     for i, a in enumerate(alphas):
         t = arr_sw[f"a{i}_t"]
         eps = np.abs(arr_sw[f"a{i}_eps"])
@@ -90,6 +91,13 @@ def export_dmft_dynamics_explorer(
         else:
             gamma_dyn_mean.append(compute_gamma_dyn(t, eps, t_min=0.8, t_max=1.98))
             gamma_dyn_std.append(0.0)
+
+        by_alpha[f"{float(a):g}"] = {
+            "t": _r(t, 3),
+            "m_s": _r(arr_sw[f"a{i}_m_s"]),
+            "eps": _r(eps),
+            "E_gen": _r(arr_sw[f"a{i}_E_gen"]),
+        }
 
     by_rho = {}
     for i, r in enumerate(arr_hp["rhos"]):
@@ -114,6 +122,7 @@ def export_dmft_dynamics_explorer(
             "gamma_dyn": _r(gamma_dyn_mean),
             "gamma_dyn_std": _r(gamma_dyn_std),
             "alpha_stat_onset": 0.85,
+            "by_alpha": by_alpha,
         },
         "hyperparam": {
             "alpha": cfg_hp["alpha"],

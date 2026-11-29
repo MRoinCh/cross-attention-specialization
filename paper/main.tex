@@ -1,0 +1,1184 @@
+\documentclass[11pt, a4paper]{article}
+
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\graphicspath{{../results/figures/}}
+
+\usepackage{enumitem}
+\setlist[itemize]{label=--}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\definecolor{accent}{RGB}{25, 65, 120}
+\definecolor{muted}{RGB}{90, 95, 105}
+
+\usepackage[colorlinks=true, linkcolor=accent, citecolor=accent, urlcolor=accent]{hyperref}
+
+\title{\textbf{Non-Equilibrium Field Theory for Multi-Head Attention} \\[0.4em]
+\large Spontaneous Symmetry Breaking and Head Specialization}
+\author{Technical Research Notes}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This technical report develops a unified analytical and numerical theory of spontaneous symmetry breaking (head specialization) in a minimal high-dimensional multi-head cross-attention model. Combining online stochastic dynamics, equilibrium statistical mechanics of disordered systems, and non-equilibrium Dynamical Mean-Field Theory (DMFT), we characterize how and when identical attention heads specialize to distinct target features. We first derive closed deterministic ordinary differential equations (ODEs) in the online limit ($\alpha \to \infty$, \textbf{Section~1}), showing that the symmetric plateau is an unstable saddle point with logarithmic escape time $\tau_{\mathrm{esc}} \sim \frac{\ln d}{2\gamma}$. At finite sample complexity $\alpha = N/d = O(1)$, a replica-symmetric (RS) equilibrium analysis (\textbf{Section~2}) uncovers a continuous second-order specialization transition lifting off at low sample complexity (reaching macroscopic onset $\epsilon \ge 0.02$ at $\alpha_{\mathrm{stat}} \approx 0.85$ for $\rho = 0.05$), preceded by an orthogonal noise-decorrelation regime ($S_- > 0$), while cross-validation with finite-$d$ empirical risk minimization (ERM) reveals a pronounced statistical--computational gap. To capture actual training trajectories out of equilibrium, we derive the exact DMFT equations via the Martin--Siggia--Rose--Janssen--De Dominicis (MSRJD) path-integral formalism (\textbf{Section~3}) and solve them numerically using exact discrete-time tangent propagation (\textbf{Section~4}). Our DMFT solver matches finite-$d$ gradient descent quantitatively, shows that the linear growth rate $\gamma_{\mathrm{dyn}}(\alpha)$ crosses zero around $\alpha \approx 1.3\text{--}1.4$ (above the static onset due to initial orthogonal variance) yet remains severely damped across a sluggish critical-slowing-down window $\alpha \in [1.5,\, 5.5]$ before strong specialization takes off for $\alpha \gtrsim 6$, and clarifies the distinct roles of weight decay $\rho$ (specialization--generalization trade-off), softmax inverse temperature $\beta$ (bell-shaped optimum), isotropic Langevin noise, and mini-batch SGD. Detailed derivations are collected in the appendices.
+\end{abstract}
+
+\tableofcontents
+\vspace{1em}
+
+% ==============================================================================
+\section{Minimal Model and Online Dynamics}
+% ==============================================================================
+
+The goal of this first stage is to isolate the dynamical mechanism of spontaneous symmetry breaking between attention heads before introducing quenched disorder at finite sample complexity ($\alpha = N/d$). In the online limit ($\alpha \to \infty$), each iteration draws a fresh independent sample: the absence of a memory kernel allows the macroscopic order-parameter dynamics to close exactly as a deterministic system of ordinary differential equations (ODEs).
+
+\subsection{Definition of the ``Hydrogen Atom'' Model}
+
+To preserve nonlinear softmax competition across tokens while keeping a vector parameterization compatible with the $\alpha = N/d$ scaling, we consider a two-head ($H = 2$) cross-attention model in a teacher--student setting.
+
+\paragraph{Data.}
+Each example is a sequence of $L$ tokens ($L \ge 2$ fixed). Each token $\ell \in \{1, \dots, L\}$ consists of a key $x_\ell \in \mathbb{R}^d$ drawn i.i.d.\ from $\mathcal{N}(0, I_d)$ and a scalar value $v_\ell \in \mathbb{R}$ drawn i.i.d.\ from $\mathcal{N}(0, 1)$, independently of the keys.
+
+\paragraph{Student model.}
+Each head $h \in \{1, 2\}$ is parameterized by a trainable query vector $w_h \in \mathbb{R}^d$. Its attention weights over the $L$ tokens are given by a softmax at inverse temperature $\beta > 0$:
+\begin{equation}
+A_{h,\ell}(X) = \frac{\exp(\beta \lambda_{h,\ell})}{\sum_{m=1}^L \exp(\beta \lambda_{h,m})},
+\qquad
+\lambda_{h,\ell} \equiv \frac{1}{\sqrt{d}} \, w_h^\top x_\ell.
+\end{equation}
+The output of head $h$ is $z_h(X, v) = \sum_{\ell=1}^L A_{h,\ell}(X)\, v_\ell$, and the student prediction is the sum of both heads:
+\begin{equation}
+\hat{y}(X, v) = \sum_{h=1}^2 z_h(X, v) = \sum_{h=1}^2 \sum_{\ell=1}^L A_{h,\ell}(X)\, v_\ell.
+\end{equation}
+By construction, $\hat{y}$ is invariant under head permutation ($w_1 \leftrightarrow w_2$): this discrete $\mathbb{Z}_2$ symmetry is spontaneously broken when the heads specialize.
+
+\paragraph{Teacher model and loss function.}
+The target $y(X, v)$ is generated by a teacher of identical architecture with $K = 2$ target query vectors $w_1^\star, w_2^\star \in \mathbb{R}^d$ orthonormal in the sense $\frac{1}{d}(w_k^\star)^\top w_{k'}^\star = \delta_{kk'}$:
+\begin{equation}
+y(X, v) = \sum_{k=1}^2 \sum_{\ell=1}^L A^\star_{k,\ell}(X)\, v_\ell,
+\qquad
+A^\star_{k,\ell}(X) = \frac{\exp(\beta \lambda^\star_{k,\ell})}{\sum_{m=1}^L \exp(\beta \lambda^\star_{k,m})},
+\qquad
+\lambda^\star_{k,\ell} \equiv \frac{1}{\sqrt{d}} (w_k^\star)^\top x_\ell.
+\end{equation}
+Training minimizes the instantaneous squared loss $\mathcal{L}(w_1, w_2; X, v) = \frac{1}{2}\Delta^2$, where $\Delta \equiv \hat{y}(X,v) - y(X,v)$.
+
+\paragraph{Order parameters and local fields.}
+At fixed weights $(w_1, w_2)$, the model depends on the keys $x_\ell \in \mathbb{R}^d$ solely through the local fields $(\lambda_{1,\ell}, \lambda_{2,\ell}, \lambda^\star_{1,\ell}, \lambda^\star_{2,\ell})^\top$. These form centered Gaussian vectors, independent across tokens $\ell$, with $4 \times 4$ block covariance matrix
+\begin{equation}
+\Sigma = \begin{pmatrix} C & m \\ m^\top & I_2 \end{pmatrix},
+\qquad
+C_{hh'} \equiv \frac{1}{d} w_h^\top w_{h'},
+\qquad
+m_{hk} \equiv \frac{1}{d} w_h^\top w_k^\star.
+\end{equation}
+The $2 \times 2$ correlation matrix $C$ and teacher-overlap matrix $m$ form the macroscopic order parameters of the system.
+
+\paragraph{Physical remark ($L = 2$ limit).}
+When the sequence has only two tokens, the softmax reduces to a sigmoid applied to $w_h^\top(x_1 - x_2)$. As shown in Appendix~\ref{app:L2}, the constant term cancels in $\Delta = \hat{y} - y$, making the model mathematically equivalent (up to the scalar factor $(v_1 - v_2)/2$) to a two-hidden-unit soft committee machine with $\tanh$ activation. For $L \ge 3$, genuine multi-token softmax competition comes into play.
+
+\subsection{Closed Ordinary Differential Equations in the Online Regime}
+
+At each step $\mu$, a fresh independent sample $(X^\mu, v^\mu)$ is presented and the weights are updated via stochastic gradient descent with learning rate $\eta$:
+\begin{equation}
+w_h^{\mu+1} = w_h^\mu - \eta \, \nabla_{w_h}\mathcal{L}(w_1^\mu, w_2^\mu; X^\mu, v^\mu)
+= w_h^\mu - \frac{\eta}{\sqrt{d}} \sum_{\ell=1}^L g_{h,\ell}^\mu \, x_\ell^\mu,
+\end{equation}
+with the scalar effective force $g_{h,\ell} \equiv \beta \, \Delta \, A_{h,\ell}(v_\ell - z_h)$ (Appendix~\ref{app:grad}).
+
+\paragraph{Closure and self-averaging ($d \to \infty$).}
+Introducing continuous time $t = \mu / d$ ($\mathrm{d}t = 1/d$), each elementary increment $\Delta m_{hk}^\mu$ or $\Delta C_{hh'}^\mu$ is $O(1/d)$ and splits into a conditional expectation given $w^\mu$ (drift) and a zero-mean fluctuation. Two properties ensure a deterministic high-dimensional limit:
+\begin{itemize}
+\item \textbf{Closure:} since $(X^\mu, v^\mu)$ is independent of $w^\mu$, the local fields are exactly Gaussian with covariance $\Sigma(m^\mu, C^\mu)$; the drift therefore depends only on the order parameters.
+\item \textbf{Self-averaging:} over a macroscopic interval $\Delta t$ spanning $K = d\,\Delta t$ microscopic steps, the drift accumulates as $O(\Delta t)$ whereas the independent fluctuations have cumulative standard deviation $O(\sqrt{\Delta t / d}) \to 0$.
+\end{itemize}
+
+\paragraph{Closed ODE system.}
+Integrating analytically over the Gaussian values $v_\ell$ via Wick's theorem (Appendix~\ref{app:wick}) yields a closed system valid for arbitrary $L$. Denoting the attention-weight error by $\delta A_\ell \equiv \sum_{h=1}^2 A_{h,\ell} - \sum_{k=1}^2 A^\star_{k,\ell}$ and $\Phi_{h,\ell} \equiv A_{h,\ell}(\delta A_\ell - \langle \delta A \rangle_{A_h})$, where $\langle f \rangle_{A_h} \equiv \sum_{\ell=1}^L A_{h,\ell} f_\ell$, we obtain
+\begin{align}
+\frac{\mathrm{d} m_{hk}}{\mathrm{d} t} &= -\eta \beta \, \mathbb{E}_X \!\left[ \operatorname{Cov}_{A_h}\!\left(\delta A,\, \lambda^\star_k\right) \right], \label{eq:ode_m} \\[0.5em]
+\frac{\mathrm{d} C_{hh'}}{\mathrm{d} t} &= -\eta \beta \, \mathbb{E}_X \!\left[ \operatorname{Cov}_{A_h}\!\left(\delta A,\, \lambda_{h'}\right) + \operatorname{Cov}_{A_{h'}}\!\left(\delta A,\, \lambda_h\right) \right] \nonumber \\
+&\quad + \eta^2 \beta^2 \, \mathbb{E}_X \!\left[ \sum_{\ell=1}^L \left( A_{h,\ell} A_{h',\ell} \, \mathcal{V} \, \mathcal{W}_{hh',\ell} + 2 \, \Phi_{h,\ell}\Phi_{h',\ell} \right) \right], \label{eq:ode_C}
+\end{align}
+where $\mathcal{V} \equiv \sum_{m=1}^L (\delta A_m)^2$ and $\mathcal{W}_{hh',\ell} \equiv 1 - A_{h,\ell} - A_{h',\ell} + \sum_{m=1}^L A_{h,m} A_{h',m}$. The instantaneous generalization error reads
+\begin{equation}
+\mathcal{E}_g(t) \equiv \mathbb{E}_{X,v}\!\left[\frac{1}{2}\Delta^2\right] = \frac{1}{2}\,\mathbb{E}_X[\mathcal{V}].
+\end{equation}
+
+\paragraph{Physical interpretation.}
+In~\eqref{eq:ode_m}, the drift of $m_{hk}$ is governed by the covariance, under attention distribution $A_h$, between the attention error $\delta A$ and the teacher field $\lambda^\star_k$; it vanishes as soon as the student matches the teacher ($\delta A \equiv 0$). In~\eqref{eq:ode_C}, the $O(\eta^2)$ term survives in the $d \to \infty$ limit (since $\frac{1}{d}x_\ell^\top x_m \to \delta_{\ell m}$) and acts as an SGD diffusion term that inflates the weight norms $C_{hh}$ whenever $\mathcal{E}_g > 0$. In the \textbf{gradient-flow limit} ($\eta \to 0$ at fixed rescaled time $\tau \equiv \eta t$), this diffusive term vanishes.
+
+\subsection{Linear Stability of the Symmetric Plateau and Escape Time}
+
+Starting from an isotropic random initialization ($m_{hk}(0) \sim O(d^{-1/2})$), the dynamics unfolds in two distinct regimes:
+\begin{enumerate}
+\item \textbf{Capture on a metastable symmetric plateau:} both heads align jointly along the mean teacher direction $(w_1^\star + w_2^\star)$, characterized by $w_1 = w_2 = m_s(w_1^\star + w_2^\star)$, i.e.\ $m_{hk} = m_s$ for all $(h,k)$ and $C_{hh'} = 2m_s^2$.
+\item \textbf{Spontaneous symmetry breaking (specialization):} an antisymmetric perturbation grows exponentially, driving one head toward $w_1^\star$ and the other toward $w_2^\star$ (or vice versa).
+\end{enumerate}
+
+To analyze the stability of this plateau in the gradient-flow limit ($\tau = \eta t$), we introduce a small antisymmetric perturbation $\epsilon \ll 1$:
+\begin{equation}
+w_1 = m_s(w_1^\star + w_2^\star) + \epsilon (w_1^\star - w_2^\star),
+\qquad
+w_2 = m_s(w_1^\star + w_2^\star) - \epsilon (w_1^\star - w_2^\star),
+\end{equation}
+so that $m_{11} = m_{22} = m_s + \epsilon$ and $m_{12} = m_{21} = m_s - \epsilon$. Defining $\bar{\lambda}_\ell \equiv m_s(\lambda^\star_{1,\ell} + \lambda^\star_{2,\ell})$, $\Delta\lambda^\star_\ell \equiv \lambda^\star_{1,\ell} - \lambda^\star_{2,\ell}$, $\bar{A}_\ell \equiv \operatorname{softmax}(\beta\bar{\lambda})_\ell$, and $\delta\bar{A}_\ell \equiv 2\bar{A}_\ell - (A^\star_{1,\ell} + A^\star_{2,\ell})$, linearizing around $\epsilon = 0$ (Appendix~\ref{app:stab}) gives
+\begin{equation}
+\frac{\mathrm{d}\epsilon}{\mathrm{d}\tau} = \gamma \, \epsilon + O(\epsilon^3),
+\qquad
+\gamma = -\frac{\beta^2}{2}\,\mathbb{E}_X\!\left[ \operatorname{Cov}_{\bar{A}}\!\left(\delta\bar{A},\, (\Delta\lambda^\star - \langle\Delta\lambda^\star\rangle_{\bar{A}})^2\right) \right].
+\label{eq:lyapunov}
+\end{equation}
+
+\paragraph{Sign of $\gamma$ and instability mechanism.}
+On tokens where $(\Delta\lambda^\star_\ell - \langle\Delta\lambda^\star\rangle_{\bar{A}})^2$ is large, the two teachers strongly disagree. The symmetric head $\bar{A}$, which averages their queries, typically underestimates the total target attention weight $A^\star_{1,\ell} + A^\star_{2,\ell}$ on those specialized tokens ($\delta\bar{A}_\ell < 0$). The covariance in~\eqref{eq:lyapunov} is therefore negative, yielding $\gamma > 0$: the symmetric plateau is an \textbf{unstable saddle point} along the antisymmetric direction.
+
+\paragraph{Escape-time scaling law.}
+From an isotropic initialization, the initial asymmetry is $\epsilon(0) \sim O(d^{-1/2})$. Exponential growth $\epsilon(\tau) \approx \epsilon(0) e^{\gamma \tau}$ up to a macroscopic threshold $\epsilon(\tau_{\mathrm{esc}}) \sim O(1)$ predicts a logarithmic escape time in dimension:
+\begin{equation}
+\tau_{\mathrm{esc}} \approx \frac{\ln d}{2\gamma}.
+\label{eq:tau_esc}
+\end{equation}
+In the online regime, the total number of samples required to escape the symmetric plateau thus scales as $N_{\mathrm{esc}} = d \cdot (\tau_{\mathrm{esc}} / \eta) \sim d \ln d$. This serves as a direct benchmark against the finite-$\alpha$ regime (Sections~2--4), where data reuse enables specialization at a finite sample ratio $\alpha = O(1)$.
+
+\subsection{Numerical Cross-Validation and Finite-Size Effects}
+
+We validate the analytical predictions against finite-dimensional online SGD simulations in PyTorch at our reference point ($L = 3$, $\beta = 2.5$), comparing microscopic trajectories to numerical integration of~\eqref{eq:ode_m}--\eqref{eq:ode_C} (Figures~\ref{fig:trajectories} and~\ref{fig:escape_scaling}). Three key findings emerge:
+
+\begin{itemize}
+\item \textbf{Ensemble agreement from isotropic initialization:} under purely isotropic initialization ($w_h(0) \sim \mathcal{N}(0, \sigma_0^2 I_d)$ with $\sigma_0 = 0.2$), individual seeds experience an $O(1)$ random shift in escape time because the initial asymmetry $\epsilon(0) \sim O(d^{-1/2})$ and the stochastic fluctuations accumulated during plateau capture share the same $O(d^{-1/2})$ scale. Since the average escape time $\langle \tau_{\mathrm{esc}} \rangle \propto \mathbb{E}[-\ln|\epsilon(0)|]$ is governed by the geometric mean $\epsilon_{\mathrm{geom}} = \exp(\mathbb{E}[\ln|\epsilon(0)|]) = e^{-(\gamma_E + \ln 2)/2}\,\epsilon_{\mathrm{rms}} \approx 0.53\,\epsilon_{\mathrm{rms}}$ (where $\epsilon_{\mathrm{rms}} = \sigma_0 / (2\sqrt{d})$ and $\gamma_E \approx 0.577$ is the Euler--Mascheroni constant), initializing the closed ODEs~\eqref{eq:ode_m}--\eqref{eq:ode_C} at $\epsilon_{\mathrm{geom}}$ reproduces quantitatively the ensemble average of permutation-invariant observables ($m_s(t)$, $|\epsilon(t)|$, and $\mathcal{E}_g(t)$) over $20$ finite-$d$ PyTorch seeds at $d = 1000$ ($\eta = 0.25$, Figure~\ref{fig:trajectories}), capturing both the metastable plateau and the subsequent specialization drop.
+\item \textbf{Escape-time scaling and finite-$\eta$ / orthogonal-norm renormalization:} averaging over $100$ seeds per dimension $d \in \{100, \dots, 3200\}$ at $\eta = 0.1$ confirms the logarithmic law~\eqref{eq:tau_esc} (Figure~\ref{fig:escape_scaling}). A weighted least-squares (WLS) fit propagating the empirical standard errors yields a slope slightly above the idealized zero-noise gradient-flow formula $1/(2\gamma) = 0.77$ ($\gamma = 0.652$). Evaluating the effective antisymmetric growth rate $\gamma(\eta)$ directly from the closed ODEs~\eqref{eq:ode_m}--\eqref{eq:ode_C} resolves this discrepancy quantitatively: the idealized formula~\eqref{eq:lyapunov} assumes zero orthogonal weight norm on the plateau ($C_{hh'} = 2m_s^2$), whereas the residual orthogonal variance $C_{11} - 2m_s^2 > 0$ from initialization ($\sigma_0 = 0.5$)—further inflated by the $O(\eta^2)$ SGD diffusion term—softens the softmax instability. Directly from the ODEs, $\gamma(\eta)$ drops from $0.454$ at $\eta = 0.001$ ($1/(2\gamma) = 1.10$, $C_{11} = 0.228$) to $0.392$ at $\eta = 0.10$ ($1/(2\gamma) = 1.28$, $C_{11} = 0.296$) and $0.161$ at $\eta = 0.40$; these values bracket the empirical WLS slope ($1.03 \pm 0.07$) and confirm that orthogonal-norm renormalization accounts for the slower escape (while $C_{11}(t)$ evolves slowly along the plateau rather than remaining constant).
+\item \textbf{Numerical conditioning at convergence:} by the Schur complement, $\det\Sigma = \det(C - m m^\top)$ measures the volume of the weight component orthogonal to the teacher subspace. Near perfect recovery ($C - mm^\top \to 0$), $\Sigma$ becomes singular; replacing Cholesky factorization with a symmetric eigendecomposition with non-negative eigenvalue clamping ensures stable ODE integration throughout convergence.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig01_online_trajectories.pdf}
+\caption{Online learning trajectories ($L = 3$, $\beta = 2.5$, $d = 1000$, $\eta = 0.25$) from isotropic random initialization, comparing the mean $\pm$ std of permutation-invariant observables ($m_s(t)$, $|\epsilon(t)|$, $\mathcal{E}_g(t)$) over $20$ finite-$d$ PyTorch seeds (solid, with individual trajectories in light tint) against the closed ODE system~\eqref{eq:ode_m}--\eqref{eq:ode_C} initialized at the geometric-mean asymmetry $\epsilon_{\mathrm{geom}} \approx 0.53\,\sigma_0/(2\sqrt{d})$ (dashed).}
+\label{fig:trajectories}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{fig02_escape_scaling.pdf}
+\caption{Numerical verification of the logarithmic escape-time scaling law $\langle \tau_{\mathrm{esc}} \rangle \approx \frac{\ln d}{2\gamma} + \mathrm{cst}$ ($L = 3$, $\beta = 2.5$, $\eta = 0.1$, averaged over $100$ seeds per dimension $d \in \{100, \dots, 3200\}$), showing the weighted least-squares (WLS) fit with $1\sigma$ uncertainty band alongside the idealized zero-noise gradient-flow slope $1/(2\gamma)$.}
+\label{fig:escape_scaling}
+\end{figure}
+
+
+% ==============================================================================
+\section{Statics at Finite $\alpha$: Replicas and Phase Diagram}
+% ==============================================================================
+
+We now leave the online limit ($\alpha \to \infty$) to consider a \textbf{quenched} training dataset of finite size $N = \alpha d$, with $\alpha = O(1)$ fixed in the high-dimensional limit $d \to \infty$. The aim of this second stage is to characterize the equilibrium thermodynamic properties of the model: locating the statistical threshold $\alpha_{\mathrm{stat}}$ beyond which head specialization becomes globally favorable, identifying the order of the transition, and comparing analytical predictions with finite-dimensional empirical risk minimization (ERM).
+
+\subsection{Thermodynamic Formulation and Replica Method}
+
+The teacher--student model is identical to Section~1 ($H = K = 2$, $L$ tokens, softmax inverse temperature $\beta > 0$). Let $\mathcal{D} = \{(X^\mu, v^\mu)\}_{\mu=1}^N$ be a fixed i.i.d.\ training set. We define the regularized Hamiltonian of the student weights $W = (w_1, w_2) \in \mathbb{R}^{d \times 2}$ as
+\begin{equation}
+\mathcal{H}(W; \mathcal{D}) = \frac{1}{2}\sum_{\mu=1}^N \Delta_\mu(W)^2 + \frac{\rho}{2}\sum_{h=1}^2 \|w_h\|^2,
+\end{equation}
+where $\Delta_\mu(W) \equiv \hat{y}(X^\mu, v^\mu; W) - y(X^\mu, v^\mu)$ and $\rho > 0$ is the $L_2$ regularization strength (weight decay). In the limit $d \to \infty$ at fixed $\alpha = N/d$, the empirical loss scales as $O(N) = O(\alpha d)$ while the $L_2$ penalty scales as $O(d)$ since $\frac{1}{d}\|w_h\|^2 = O(1)$: both terms are extensive in $d$ and compete directly. Moreover, $\rho > 0$ guarantees normalizability of the Gibbs measure by preventing weight divergence.
+
+\paragraph{Gibbs measure and quenched free energy.}
+To distinguish it from the softmax inverse temperature $\beta$, we denote the thermodynamic inverse temperature by $\beta_{\mathrm{th}} > 0$. The partition function for a dataset $\mathcal{D}$ is
+\begin{equation}
+Z(\mathcal{D}) = \int \mathrm{d}w_1\,\mathrm{d}w_2 \, \exp\!\left(-\beta_{\mathrm{th}}\mathcal{H}(W; \mathcal{D})\right),
+\end{equation}
+and the quenched free-energy density is defined as
+\begin{equation}
+f = -\frac{\Phi}{\beta_{\mathrm{th}}},
+\qquad
+\Phi \equiv \lim_{d \to \infty} \frac{1}{d}\,\mathbb{E}_{\mathcal{D}}\!\left[\ln Z(\mathcal{D})\right].
+\end{equation}
+In the zero-temperature limit ($\beta_{\mathrm{th}} \to \infty$), the Gibbs measure concentrates on the global minima of $\mathcal{H}$, yielding $f_{\mathrm{ERM}} = \lim_{\beta_{\mathrm{th}} \to \infty} f = \lim_{d\to\infty}\frac{1}{d}\,\mathbb{E}_{\mathcal{D}}[\min_W \mathcal{H}(W; \mathcal{D})]$.
+
+\paragraph{Replica trick and replicated order parameters.}
+Using the replica identity $\mathbb{E}_{\mathcal{D}}[\ln Z] = \lim_{n \to 0}\frac{1}{n}\ln \mathbb{E}_{\mathcal{D}}[Z^n]$, for positive integer $n$ the replicated partition function $Z(\mathcal{D})^n$ integrates over $n$ student copies $\{w_h^a\}_{a=1,\dots,n;\, h=1,2}$ sharing the \emph{same} dataset $\mathcal{D}$. By i.i.d.\ factorization over the $N$ samples,
+\begin{equation}
+\mathbb{E}_{\mathcal{D}}\!\left[Z(\mathcal{D})^n\right] = \int \left(\prod_{a=1}^n \prod_{h=1}^2 \mathrm{d}w_h^a \, e^{-\frac{\beta_{\mathrm{th}}\rho}{2}\|w_h^a\|^2}\right) \exp\!\left(\alpha d \, \Psi_E\right),
+\end{equation}
+with the single-sample energetic potential
+\begin{equation}
+\Psi_E \equiv \ln \mathbb{E}_{X,v}\!\left[\exp\!\left(-\frac{\beta_{\mathrm{th}}}{2}\sum_{a=1}^n \Delta(W^a)^2\right)\right].
+\end{equation}
+Because all $n$ replicas share the same Gaussian keys $x_\ell \sim \mathcal{N}(0, I_d)$, the local fields $\lambda_{h,\ell}^a = \frac{1}{\sqrt{d}}(w_h^a)^\top x_\ell$ and $\lambda_{k,\ell}^\star = \frac{1}{\sqrt{d}}(w_k^\star)^\top x_\ell$ are jointly Gaussian with covariance entirely determined by the replicated order parameters:
+\begin{equation}
+Q_{hh'}^{ab} \equiv \frac{1}{d}(w_h^a)^\top w_{h'}^b,
+\qquad
+m_{hk}^a \equiv \frac{1}{d}(w_h^a)^\top w_k^\star.
+\end{equation}
+Diagonal blocks $Q^{aa}$ recover the correlation matrix $C$ of Section~1, while off-diagonal blocks $Q^{ab}$ ($a \neq b$) measure the overlap between two independent Gibbs samples drawn on the same dataset.
+
+\subsection{Replica-Symmetric Free Energy and ERM Limit}
+
+Introducing $(Q, m)$ via a Hubbard--Stratonovich transformation and eliminating the conjugate variables exactly (Appendix~\ref{app:hs}) reduces $\mathbb{E}_{\mathcal{D}}[Z^n]$ to a saddle-point integral $\int \mathrm{d}Q\,\mathrm{d}m\,\exp\!\left(d[\Psi_S(Q,m) + \alpha\Psi_E(Q,m)]\right)$ with exact entropic potential
+\begin{equation}
+\Psi_S(Q, m) = -\frac{\beta_{\mathrm{th}}\rho}{2}\operatorname{Tr}(Q) + \frac{1}{2}\ln\det(Q - m m^\top) + n\left(1 + \ln(2\pi)\right).
+\end{equation}
+
+\paragraph{Replica-symmetric (RS) ansatz.}
+To perform the analytic continuation $n \to 0$, we assume invariance under replica permutations while keeping the $2 \times 2$ head structure completely unconstrained:
+\begin{equation}
+m_{hk}^a = m_{hk} \quad (\forall a),
+\qquad
+Q^{ab} = \begin{cases} C & \text{if } a = b, \\ q & \text{if } a \neq b, \end{cases}
+\end{equation}
+where $C$ and $q$ are symmetric $2 \times 2$ matrices with thermal variance $C - q \succ 0$. In this ansatz, the $n \to 0$ limit evaluates exactly (Appendix~\ref{app:rs_n0}) via the cavity representation $\lambda_\ell^a = \omega_\ell + (C - q)^{1/2} u_\ell^a$, where $\omega_\ell \equiv m\lambda_\ell^\star + (q - m m^\top)^{1/2}\xi_\ell$ collects the quenched-disorder part ($\lambda_\ell^\star, \xi_\ell, u_\ell^a \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, I_2)$).
+
+\paragraph{ERM limit ($\beta_{\mathrm{th}} \to \infty$) and Moreau envelope.}
+At zero temperature, thermal fluctuations vanish as $C - q = \beta_{\mathrm{th}}^{-1} V$, where $V \succ 0$ is the $2 \times 2$ susceptibility matrix. Setting $S \equiv q - m m^\top$ (covariance of the weights orthogonal to the teacher subspace) and applying Laplace's method to $\psi_E$ (Appendix~\ref{app:erm_limit}), we obtain the ERM free energy:
+\begin{equation}
+f_{\mathrm{ERM}}(S, V, m) = \frac{\rho}{2}\operatorname{Tr}(S + m m^\top) - \frac{1}{2}\operatorname{Tr}(V^{-1} S) + \alpha\,\mathbb{E}_{\lambda^\star, \xi, v}\!\left[\mathcal{M}_V(\omega, \lambda^\star, v)\right],
+\label{eq:f_erm}
+\end{equation}
+where $\mathcal{M}_V$ is the Moreau envelope of the single-sample loss:
+\begin{equation}
+\mathcal{M}_V(\omega, \lambda^\star, v) \equiv \min_{\tilde{\lambda} \in \mathbb{R}^{2 \times L}} \left\{ \frac{1}{2}\,\Delta(\tilde{\lambda}, \lambda^\star, v)^2 + \frac{1}{2}\sum_{\ell=1}^L (\tilde{\lambda}_\ell - \omega_\ell)^\top V^{-1}(\tilde{\lambda}_\ell - \omega_\ell) \right\}.
+\label{eq:moreau}
+\end{equation}
+Physically, $\omega_\ell$ is the cavity field (predicted on an unseen sample), while the minimizer $\tilde{\lambda}_{\mathrm{prox},\ell}$ is the adjusted field after inserting that sample into the training set under the quadratic stiffness $V^{-1}$.
+
+\paragraph{Closed saddle-point equations.}
+Defining the cavity residual $r_\ell \equiv V^{-1}(\tilde{\lambda}_{\mathrm{prox},\ell} - \omega_\ell) = -\nabla_{\tilde{\lambda}_\ell}\!\left(\frac{1}{2}\Delta(\tilde{\lambda}_{\mathrm{prox}})^2\right)$, extremizing~\eqref{eq:f_erm} via the envelope theorem and Stein/Price's lemma yields the closed system (Appendix~\ref{app:erm_limit}):
+\begin{equation}
+\begin{cases}
+S = \alpha\, V \left(\mathbb{E}\!\left[\sum_{\ell=1}^L r_\ell r_\ell^\top\right]\right) V, \\[0.5em]
+\rho\, m = \alpha\,\mathbb{E}\!\left[\sum_{\ell=1}^L r_\ell (\lambda_\ell^\star)^\top\right], \\[0.5em]
+V^{-1} = \rho I_2 - \alpha\,\mathbb{E}\!\left[\sum_{\ell=1}^L \frac{\partial r_\ell}{\partial \omega_\ell}\right].
+\end{cases}
+\label{eq:rs_sp}
+\end{equation}
+The equilibrium generalization error is evaluated directly on the cavity fields $\omega_\ell$ (which represent an independent test sample): $\mathcal{E}_g = \frac{1}{2}\,\mathbb{E}_{\lambda^\star, \xi}[\sum_{\ell=1}^L (\delta A_\ell(\omega))^2]$.
+
+\subsection{Head Symmetry and Linear Stability Analysis}
+
+Because the two teachers play equivalent roles, the joint symmetry $(w_1, w_1^\star) \leftrightarrow (w_2, w_2^\star)$ holds in both phases. All $2 \times 2$ matrices $(m, S, V)$ therefore take the symmetric circulant form $\begin{pmatrix} a & b \\ b & a \end{pmatrix}$ and diagonalize simultaneously in the orthonormal eigenbasis $e_\pm = \frac{1}{\sqrt{2}}(1, \pm 1)^\top$:
+\begin{equation}
+m_+ = 2m_s, \quad m_- = 2\epsilon, \qquad S_\pm = S_{11} \pm S_{12}, \qquad V_\pm = V_{11} \pm V_{12}.
+\end{equation}
+The cavity fields decouple into $\omega_\pm = m_\pm \lambda_\pm^\star + \sqrt{S_\pm}\,\xi_\pm$, and the six scalars $(m_\pm, S_\pm, V_\pm)$ specify the full macroscopic state:
+\begin{itemize}
+\item \textbf{Symmetric branch:} both heads coincide ($w_1 = w_2$), enforcing $m_- = 0$ and $S_- = 0$, while retaining a finite susceptibility $V_- > 0$.
+\item \textbf{Specialized branch:} $\mathbb{Z}_2$ symmetry is broken ($\epsilon = m_- / 2 \neq 0$, and $S_- > 0$).
+\end{itemize}
+
+\paragraph{Linearization around the symmetric branch.}
+Expanding the loss $\frac{1}{2}\Delta^2$ to quadratic order in $\tilde{\lambda}_-$ introduces the $L \times L$ antisymmetric Hessian $H_-$ (Appendix~\ref{app:rs_stab}). To linear order in $\omega_-$, the Moreau envelope solves analytically as $r_- = -K_- \omega_-$ with $K_- \equiv H_-(I_L + V_- H_-)^{-1}$. Substituting into~\eqref{eq:rs_sp} uncovers \textbf{two distinct instabilities} of the antisymmetric sector:
+
+\begin{enumerate}
+\item \textbf{Specialization instability ($m_- \neq 0$):} the signal equation becomes $\rho m_- = \alpha \gamma_{\mathrm{eff}}(\alpha, \rho)\, m_-$, with
+\begin{equation}
+\gamma_{\mathrm{eff}}(\alpha, \rho) \equiv \mathbb{E}\!\left[(\lambda_-^\star)^\top (-H_-)(I_L + V_- H_-)^{-1} \lambda_-^\star\right].
+\label{eq:gamma_eff}
+\end{equation}
+The symmetric branch becomes linearly unstable toward specialization once $\alpha \gamma_{\mathrm{eff}}(\alpha, \rho) > \rho$. In the limit $V_- \to 0$ (strong regularization or weak cavity coupling), $K_- \to H_-$ and integrating over $v$ recovers \textbf{exactly} the online Lyapunov exponent of Section~1: $\lim_{V_- \to 0}\gamma_{\mathrm{eff}} = \gamma > 0$ (Appendix~\ref{app:rs_stab}), giving the asymptotic spinodal $\alpha_{\mathrm{spin}} \approx \rho / \gamma$. The factor $(I_L + V_- H_-)^{-1}$ quantifies how quenched data reuse renormalizes this exponent. (Strictly speaking, this quadratic approximation assumes local convexity $I_L + V_- H_- \succ 0$, valid at small $V_-$ or stronger regularization $\rho$; at small $\rho = 0.05$, individual samples can exhibit negative curvature regularized by the full non-convex softmax saturation in~\eqref{eq:moreau}.)
+
+\item \textbf{Noise-decorrelation instability ($S_- > 0$ at $m_- = 0$):} the variance equation reads
+\begin{equation}
+\left(1 - \alpha V_-^2\,\mathbb{E}\!\left[\operatorname{Tr}(K_-^2)\right]\right) S_- = \alpha V_-^2\,\mathbb{E}\!\left[(\lambda_-^\star)^\top K_-^2 \lambda_-^\star\right] m_-^2.
+\label{eq:S_minus_stab}
+\end{equation}
+If $\alpha V_-^2\,\mathbb{E}[\operatorname{Tr}(K_-^2)]$ crosses $1$ before the specialization threshold, $S_-$ becomes strictly positive even while $m_- = 0$: the two heads decorrelate within the subspace orthogonal to the teacher to reduce the cross term $2 A_1^\top A_2$ in the loss before having enough samples to align with $w_1^\star - w_2^\star$.
+\end{enumerate}
+
+\subsection{Numerical Methods for RS Resolution and ERM Validation}
+
+Accurate resolution of the nonlinear system~\eqref{eq:rs_sp} (coupled to a non-convex Moreau envelope) and its comparison with finite-$d$ ERM ($d = 500$) rely on five numerical ingredients:
+
+\begin{itemize}
+\item \textbf{Noise-antithetic Common Random Numbers:} expectations over $(\lambda_\pm^\star, \xi_\pm, v)$ are evaluated on a fixed Monte-Carlo batch of $M = 4000$ samples paired with their cavity-noise mirror images $(\lambda_+^\star, \lambda_-^\star, \xi_+, -\xi_-, v)$. Keeping $\lambda_-^\star$ fixed while flipping only $\xi_- \mapsto -\xi_-$ maps $r_- \mapsto -r_-$ at $m_- = 0$, so $r_-^\top \lambda_-^\star \mapsto -r_-^\top \lambda_-^\star$; this eliminates Monte-Carlo noise between Picard iterations and cancels the $\epsilon = 0$ symmetry-breaking bias to machine precision (whereas flipping both $\lambda_-^\star$ and $\xi_-$ would leave $r_-^\top \lambda_-^\star$ invariant and fail to cancel the bias).
+\item \textbf{Vectorized Moreau solver with warm-start:} because the softmax loss is non-convex, pure Newton steps can diverge toward saddles. Problem~\eqref{eq:moreau} is solved in parallel across all $M$ samples by analytical gradient descent with curvature-aware per-sample adaptive step sizes (enforcing monotonic decrease) and warm-starting from the previous Picard iteration.
+\item \textbf{Implicitly stabilized Picard iteration:} a naive update $m_\pm^{\mathrm{new}} = \frac{\alpha}{\rho}\,\mathbb{E}[r_\pm^\top \lambda_\pm^\star]$ amplifies errors by $O(\alpha/\rho)$ and diverges for $\alpha \gg \rho$. Adding $\frac{\alpha L}{V_\pm}m_\pm$ to both sides (using $\mathbb{E}[\|\lambda_\pm^\star\|^2] = L$) yields an algebraically equivalent fixed-point map that is unconditionally damped:
+\begin{equation}
+m_\pm^{\mathrm{new}} = \frac{L\, m_\pm + V_\pm\,\mathbb{E}\!\left[r_\pm^\top \lambda_\pm^\star\right]}{\frac{\rho V_\pm}{\alpha} + L}.
+\end{equation}
+For $V_\pm^{-1}$, Stein's form $-\frac{\alpha}{\sqrt{S_\pm}}\mathbb{E}[r_\pm^\top \xi_\pm]$ avoids explicit $L \times L$ Hessians whenever $S_\pm > 0$.
+\item \textbf{Continuation in decreasing $\alpha$:} the symmetric-constrained ($m_- = S_- = 0$) and free branches are solved separately by sweeping $\alpha$ downward while propagating the converged state. This captures any hysteresis (first-order transition) and enables direct comparison of $f_{\mathrm{spec}}$ and $f_{\mathrm{sym}}$.
+\item \textbf{Finite-$d$ ERM optimization ($d = 500$):} the normalized objective $\frac{1}{d}\mathcal{H}(W;\mathcal{D})$ is minimized in \texttt{float64} by L-BFGS with strong Wolfe line search (\texttt{strong\_wolfe}) across $15$ independent seeds per $\alpha$. Observables are extracted invariantly under head permutation ($\epsilon = \frac{1}{4}|M_{11} + M_{22} - M_{12} - M_{21}|$) and parallelized across CPU cores with \texttt{torch.set\_num\_threads(1)}.
+\end{itemize}
+
+\subsection{Phase Diagram and Comparison with Finite-$d$ ERM}
+
+We evaluate the phase diagram at the reference parameters ($L = 3$, $\beta = 2.5$) with weight decay $\rho = 0.05$.
+
+\paragraph{Continuous specialization transition (RS prediction).}
+Figure~\ref{fig:rs_phase_diagram} shows the RS solution as $\alpha$ sweeps from $12$ down to $0.2$. Three features stand out:
+\begin{itemize}
+\item \textbf{Symmetric branch:} the overlap $m_s$ saturates on a plateau around $m_s \approx 0.29$, leaving an irreducible generalization error $\mathcal{E}_g \approx 0.07$ due to the inability of two identical heads to represent two orthogonal teachers.
+\item \textbf{Continuous (second-order) transition:} on the free branch, $\epsilon$ lifts off continuously from zero at very low sample complexity ($\alpha \approx 0.2\text{--}0.3$, reaching $\epsilon \approx 0.02$ around $\alpha_{\mathrm{stat}} \approx 0.85$ and $\epsilon \approx 0.03$ at $\alpha = 1.0$) and converges alongside $m_s$ toward perfect specialization ($m_s, \epsilon \to 0.5$, $\mathcal{E}_g \to 0$). The free-energy difference $f_{\mathrm{spec}} - f_{\mathrm{sym}}$ remains non-positive and meets zero tangentially, confirming a continuous second-order transition.
+\item \textbf{Pre-specialization decorrelation:} Already for $\alpha \in [0.4,\, 1.0]$, $S_-$ grows markedly faster than $\epsilon$ ($S_-/\epsilon \approx 2.5\text{--}3$), yielding a lower generalization error than the symmetric branch even while $\epsilon$ remains small, confirming the noise-decorrelation instability $S_- > 0$ predicted by~\eqref{eq:S_minus_stab}.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig03_rs_phase_diagram_1d.pdf}
+\caption{Static RS phase diagram ($L = 3$, $\beta = 2.5$, $\rho = 0.05$) obtained by continuation in decreasing $\alpha$: overlaps $(m_s, \epsilon)$, free-energy difference $f_{\mathrm{spec}} - f_{\mathrm{sym}}$, and generalization error $\mathcal{E}_g$ on the symmetric and specialized branches.}
+\label{fig:rs_phase_diagram}
+\end{figure}
+
+\paragraph{Cross-validation and statistical--computational gap.}
+Comparing these predictions against finite-$d$ ERM ($d = 500$, $15$ independent seeds per $\alpha$) reveals a striking contrast depending on optimizer initialization:
+
+\begin{itemize}
+\item \textbf{Isotropic random initialization (Figure~\ref{fig:erm_isotropic}):} the constrained symmetric branch matches the RS theory across the entire range of $\alpha$. On the free branch, agreement is exact at both ends ($\alpha \le 1.0$, where $S_- > 0$ is already measured, by $\alpha = 1.5$, isotropic ERM already lags below the RS specialization curve). In the intermediate window $\alpha \in [2.0,\, 7.0]$, however, the individual seed scatter directly exposes a strongly bimodal, heavy-tailed spread: a fraction of runs jump onto the specialized RS branch while the remaining runs get trapped in spurious local minima near the symmetric branch (with training loss strictly above $f_{\mathrm{ERM}}$, elevated $S_-$, and high generalization error).
+\item \textbf{Informed initialization (Figure~\ref{fig:erm_informed}):} initializing inside the teacher basin ($W(0) = 0.8\,W^\star + \text{noise}$) collapses the seed dispersion completely, and all $15$ empirical $d = 500$ runs fall tightly onto the RS curves over the entire range $\alpha \in [0.5,\, 10]$ for $(m_s, \epsilon)$, $\min\mathcal{H}/d$, and $\mathcal{E}_g$.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig04_erm_validation_isotropic.pdf}
+\caption{Cross-validation of RS theory vs.\ finite-$d$ ERM ($d = 500$, $15$ seeds, with individual seed outcomes overlaid in light scatter) from an \textbf{isotropic random initialization}. Across $\alpha \in [2,\, 7]$, non-convexity creates a bimodal split between specialized runs and runs trapped in spurious local minima above the RS global minimum.}
+\label{fig:erm_isotropic}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig05_erm_validation_informed.pdf}
+\caption{Cross-validation of RS theory vs.\ finite-$d$ ERM ($d = 500$, $15$ seeds, individual runs overlaid) from an \textbf{informed initialization}. Exact quantitative agreement on $(m_s, \epsilon)$, $f_{\mathrm{ERM}}$, and $\mathcal{E}_g$ validates the RS description of the global minimum and confirms the algorithmic origin of the bimodal traps in Figure~\ref{fig:erm_isotropic}.}
+\label{fig:erm_informed}
+\end{figure}
+
+Together, these two experiments validate the RS description of the global minimum (ruling out strong replica-symmetry-breaking effects in this regime) and directly expose a \textbf{statistical--computational gap} ($\alpha_{\mathrm{stat}} < \alpha_{\mathrm{dyn}}$). Because equilibrium thermodynamics cannot describe dynamical trapping from uninformed initializations, tracking real training trajectories at finite $\alpha$ requires the non-equilibrium field theory (DMFT) developed next.
+
+\subsection{2D Phase Diagram in $(\alpha, \beta)$ and Role of Sequence Length $L$}
+
+To test the robustness of the specialization transition beyond the reference point ($L = 3$, $\beta = 2.5$), we extend the RS solver along two axes: softmax selectivity $\beta$ and sequence length $L$.
+
+\paragraph{2D phase diagram in $(\alpha, \beta)$ (Figure~\ref{fig:rs_2d}).}
+Sweeping $\beta \in [0.6,\, 4.5]$ and $\alpha \in [0.5,\, 14.0]$ (with refined resolution across $\alpha \in [0.5,\, 4.5]$) at fixed $L = 3$ and $\rho = 0.05$ reveals three structural properties:
+\begin{itemize}
+\item \textbf{Persistence of a continuous transition:} across the entire range of inverse temperatures explored, the slices $\epsilon(\alpha)$ depart smoothly from zero without any first-order discontinuity, even in the sharp-softmax regime ($\beta = 4.5$).
+\item \textbf{Static optimum in $\beta$:} iso-contours of $\epsilon(\alpha, \beta)$ bend toward smaller $\alpha$ around $\beta \approx 2.0\text{--}3.0$. At small $\beta$ ($\beta = 0.6$), weak softmax nonlinearity pushes the statistical threshold up to $\alpha_{\mathrm{stat}} \approx 5.0$. At large $\beta$ ($\beta = 4.5$), attention saturation slightly reduces $\epsilon(\alpha)$ relative to the optimal zone $\beta \in [2,\, 3]$.
+\item \textbf{Universal ridge of noise decorrelation $S_-$:} zooming onto $\alpha \in [0.5,\, 4.5]$, the onset of $S_- > 0$ systematically precedes specialization (forming a cleanly resolved intermediate decorrelated pocket $S_- > 0$, $\epsilon \le 0.02$ in the phase map), while $S_-(\alpha, \beta)$ subsequently peaks along a pronounced ridge around $\alpha \approx 1.5\text{--}2.0$ ($S_- \approx 0.14$) during the rise of $\epsilon$ before collapsing once the heads align with the teachers.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig06_rs_phase_diagram_2d.pdf}
+\caption{Static RS phase diagram in the $(\alpha, \beta)$ plane ($L = 3$, $\rho = 0.05$): equilibrium specialization $\epsilon(\alpha, \beta)$ over $\alpha \in [0.5, 14]$, noise decorrelation $S_-(\alpha, \beta)$ and three-phase map zoomed on $\alpha \in [0.5, 4.5]$, and 1D slices $\epsilon(\alpha)$ confirming continuity of the transition down to $\beta = 0.6$.}
+\label{fig:rs_2d}
+\end{figure}
+
+\paragraph{From the committee machine ($L = 2$) to multi-token attention ($L = 10$, Figure~\ref{fig:rs_L}).}
+Varying the sequence length $L \in \{2, 3, 5, 10\}$ (at $\beta = 2.5$, $\rho = 0.05$) isolates the genuine effect of multi-token softmax competition:
+\begin{itemize}
+\item \textbf{Sharp steepening of the transition:} whereas the soft committee limit ($L = 2$) displays a gradual crossover, increasing $L$ sharply steepens the onset of $\epsilon(\alpha)$, forming a cliff around $\alpha \approx 1.7\text{--}2.0$ at $L = 10$ and accelerating convergence toward $\epsilon \to 0.5$.
+\item \textbf{Amplification of the $S_-$ decorrelation peak:} the modest peak at $L = 2$ ($S_- \approx 0.08$) grows into a sharp spike reaching $S_- \approx 0.29$ around $\alpha \approx 1.7$ for $L = 10$, followed by an abrupt drop upon entering the specialized phase.
+\item \textbf{Interpolation peak (double descent) on the symmetric branch:} on the constrained symmetric branch, the generalization error develops a marked non-monotonic peak at $L = 10$ ($\mathcal{E}_g \approx 0.53$ near $\alpha \approx 1.7$), and its irreducible large-$\alpha$ floor increases with $L$ (from $\approx 0.05$ at $L = 2$ to $\approx 0.13$ at $L = 10$). Rather than a phase transition in $L$, this peak is a classic \textbf{interpolation (double-descent) peak} of a misspecified model at small regularization ($\rho = 0.05$): as $L$ grows, two orthogonal teachers attend to increasingly disjoint tokens, amplifying the irreducible misspecification variance of a symmetric student ($w_1 = w_2$). Fitting this residual near the interpolation threshold inflates the orthogonal variance $S_+$, whose peak grows smoothly from $\max S_+ = 0.102$ ($L = 2$, $\alpha = 1.3$) through $0.151$ ($L = 3$) and $0.277$ ($L = 5$) up to $0.738$ ($L = 10$, $\alpha = 1.7$). On the free branch, head specialization abruptly eliminates this misspecification error, producing the two-stage drop in $\mathcal{E}_g(\alpha)$.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig07_rs_L_study.pdf}
+\caption{Effect of sequence length $L \in \{2, 3, 5, 10\}$ on the static RS transition ($\beta = 2.5$, $\rho = 0.05$): specialization $\epsilon(\alpha)$, noise decorrelation $S_-(\alpha)$, and generalization error $\mathcal{E}_g(\alpha)$ on the specialized (solid) and symmetric (dashed) branches.}
+\label{fig:rs_L}
+\end{figure}
+
+% ==============================================================================
+\section{Non-Equilibrium Dynamics at Finite $\alpha$: DMFT}
+% ==============================================================================
+
+Section~2 established a sharp discrepancy between equilibrium thermodynamics and actual optimization: although the specialized phase becomes globally favorable at $\alpha_{\mathrm{stat}} \approx 0.85$, an optimizer initialized isotropically remains trapped in spurious local minima across $\alpha \in [2,\, 7]$. Describing the actual fate of a gradient-based algorithm at finite $\alpha = N/d$ requires a non-equilibrium field theory: \emph{Dynamical Mean-Field Theory} (DMFT).
+
+The guiding idea is to track the exact high-dimensional ($d \to \infty$) distribution of training \emph{trajectories} from a given initialization $W(0)$. Repeated reuse of the same quenched dataset $\mathcal{D}$ couples all times together, rendering the dynamics non-Markovian. DMFT captures this memory exactly by reducing the coupled system of $d$ weight coordinates and $N = \alpha d$ samples to two low-dimensional effective stochastic processes coupled self-consistently through two-time correlation and response functions.
+
+\subsection{Microscopic Dynamics, MSRJD Formalism, and Causality}
+
+We keep the exact teacher--student model and regularized Hamiltonian $\mathcal{H}(W; \mathcal{D})$ of Section~2 ($\rho > 0$, $\beta > 0$). The weights $w_h(t) \in \mathbb{R}^d$ ($h \in \{1, 2\}$) follow Langevin dynamics at thermal temperature $T \ge 0$ perturbed by an external probing field $h_h^{\mathrm{ext}}(t)$ (set to zero at the end):
+\begin{equation}
+\partial_t w_h(t) = -\rho\, w_h(t) - \frac{1}{\sqrt{d}}\sum_{\mu=1}^N \sum_{\ell=1}^L g_{h,\ell}^\mu(t)\, x_\ell^\mu + \eta_h(t) + h_h^{\mathrm{ext}}(t),
+\label{eq:micro_langevin}
+\end{equation}
+where $g_{h,\ell}^\mu(t) \equiv \frac{\partial}{\partial \lambda_{h,\ell}^\mu}\!\left(\frac{1}{2}(\Delta^\mu)^2\right) = \beta\,\Delta^\mu(t)\, A_{h,\ell}^\mu(t)\,(v_\ell^\mu - z_h^\mu(t))$ is the local force from token $\ell$ of sample $\mu$, and $\eta_h(t)$ is Gaussian white noise with $\mathbb{E}[\eta_{h,i}(t)\,\eta_{h',j}(s)] = 2T\,\delta_{hh'}\delta_{ij}\delta(t-s)$. Setting $T = 0$ recovers pure \textbf{gradient flow}; retaining $T \ge 0$ regularizes the derivation and provides an exact bridge to the Gibbs measure of Section~2 ($\beta_{\mathrm{th}} = T^{-1}$).
+
+\paragraph{MSRJD path integral.}
+Within the Martin--Siggia--Rose--Janssen--De Dominicis (MSRJD) formalism, the probability of a trajectory solving~\eqref{eq:micro_langevin} on $[0, \mathcal{T}]$ is enforced via a Fourier representation of the functional Dirac delta, introducing an auxiliary \emph{response field} $\hat{w}_h(t) \in \mathbb{R}^d$. The dynamical generating functional reads (Appendix~\ref{app:msrjd_setup}):
+\begin{equation}
+Z_{\mathrm{dyn}}(\mathcal{D}) = \int \mathrm{D}w\,\mathrm{D}\hat{w}\; P_0(W(0))\; e^{\mathcal{S}_0[w, \hat{w}] + \int_0^{\mathcal{T}}\mathrm{d}t \sum_h (i\hat{w}_h(t))^\top h_h^{\mathrm{ext}}(t)} \prod_{\mu=1}^N \exp\!\left(-\sum_{\ell=1}^L \int_0^{\mathcal{T}}\mathrm{d}t \sum_{h=1}^2 (i\hat{\lambda}_{h,\ell}^\mu(t))\, g_{h,\ell}^\mu(t)\right),
+\label{eq:Z_dyn}
+\end{equation}
+where $\mathcal{S}_0[w, \hat{w}] \equiv \int_0^{\mathcal{T}}\mathrm{d}t \sum_{h=1}^2 \left[-i\hat{w}_h(t)^\top(\partial_t w_h(t) + \rho w_h(t)) + T\,(i\hat{w}_h(t))^2\right]$ is the free action (additive across the $d$ coordinates) and $\hat{\lambda}_{h,\ell}^\mu(t) \equiv \frac{1}{\sqrt{d}}\hat{w}_h(t)^\top x_\ell^\mu$.
+
+\paragraph{Why dynamics avoids replicas.}
+In statics (Section~2), the partition function $Z(\mathcal{D})$ appeared in the denominator of thermodynamic averages, forcing the replica trick. In dynamics, \textbf{causality} eliminates this obstacle:
+\begin{itemize}
+\item \textbf{Exact normalization:} for any realization of $\mathcal{D}$, noise $\eta$, and initial state $W(0)$, Eq.~\eqref{eq:micro_langevin} has a unique solution trajectory. Integrating over all trajectories therefore gives $Z_{\mathrm{dyn}}(\mathcal{D}) = 1$ identically (for any $h^{\mathrm{ext}}$), allowing direct averaging of $Z_{\mathrm{dyn}}(\mathcal{D})$ over $\mathcal{D}$ \textbf{without replicas}.
+\item \textbf{Unit Jacobian in It\^o discretization:} in an explicit Euler scheme, the state at $t_{n+1}$ depends on nonlinear forces only at earlier time $t_n$. The Jacobian matrix is lower triangular with unit diagonal, so its determinant is identically $1$ (Appendix~\ref{app:msrjd_setup}).
+\end{itemize}
+
+\paragraph{Physical meaning of two-time order parameters.}
+Differentiating~\eqref{eq:Z_dyn} with respect to $h_{h',j}^{\mathrm{ext}}(s)$ inserts $i\hat{w}_{h',j}(s)$ into the average. The macroscopic DMFT order parameters directly generalize $C$, $q$, and $m$ from Sections~1 and~2:
+\begin{align}
+C_{hh'}(t, s) &\equiv \frac{1}{d}\,\mathbb{E}_{\mathcal{D}}\!\left[\langle w_h(t)^\top w_{h'}(s) \rangle\right], \qquad
+m_{hk}(t) \equiv \frac{1}{d}\,\mathbb{E}_{\mathcal{D}}\!\left[\langle w_h(t)^\top w_k^\star \rangle\right], \label{eq:dmft_op1} \\
+R_{hh'}(t, s) &\equiv \frac{1}{d}\sum_{j=1}^d \left.\frac{\delta \mathbb{E}_{\mathcal{D}}[\langle w_{h,j}(t) \rangle]}{\delta h_{h',j}^{\mathrm{ext}}(s)}\right|_{h^{\mathrm{ext}}=0} = \frac{1}{d}\,\mathbb{E}_{\mathcal{D}}\!\left[\langle w_h(t)^\top (i\hat{w}_{h'}(s)) \rangle\right]. \label{eq:dmft_op2}
+\end{align}
+By causality, a perturbation applied at time $s$ cannot affect the system before $s$ (nor at $t = s$ in It\^o convention): $R_{hh'}(t,s) = 0$ for all $s \ge t$. Likewise, probability conservation ($Z_{\mathrm{dyn}} = 1$ for all $h^{\mathrm{ext}}$) enforces vanishing of pure response correlators: $\frac{1}{d}\mathbb{E}[\langle (i\hat{w}_h(t))^\top (i\hat{w}_{h'}(s)) \rangle] = 0$ and $\frac{1}{d}\mathbb{E}[\langle (i\hat{w}_h(t))^\top w_k^\star \rangle] = 0$.
+
+\subsection{Effective Action and Coordinate--Sample Duality}
+
+Because the $N = \alpha d$ training samples are i.i.d., averaging~\eqref{eq:Z_dyn} over $\mathcal{D}$ factorizes into an $(\alpha d)$-th power depending on the Gaussian keys $x_\ell \sim \mathcal{N}(0, I_d)$ only through $(\lambda_{h,\ell}(t), \hat{\lambda}_{h,\ell}(t), \lambda_{k,\ell}^\star)$. Integrating out $x_\ell$ exactly and decoupling the $d$ weight coordinates via a Hubbard--Stratonovich transformation (Appendix~\ref{app:msrjd_avg}) casts the generating functional as an exact saddle-point integral for $d \to \infty$:
+\begin{equation}
+1 = \mathbb{E}_{\mathcal{D}}\!\left[Z_{\mathrm{dyn}}(\mathcal{D})\right] = \int \mathrm{D}\Theta\,\mathrm{D}\hat{\Theta}\; \exp\!\Big(d\,\mathcal{S}_{\mathrm{eff}}[\Theta, \hat{\Theta}]\Big),
+\qquad
+\mathcal{S}_{\mathrm{eff}}[\Theta, \hat{\Theta}] = \mathcal{S}_{\mathrm{Leg}}[\Theta, \hat{\Theta}] + \Psi_{\mathrm{coord}}[\hat{\Theta}] + \alpha\,\Psi_{\mathrm{samp}}[\Theta],
+\label{eq:S_eff}
+\end{equation}
+where $\Theta$ gathers the bilocal order parameters and $\hat{\Theta}$ their conjugate kernels. This is the exact dynamical counterpart of the static decomposition $\Psi_S + \alpha\,\Psi_E$ in Section~2:
+\begin{itemize}
+\item $\Psi_{\mathrm{coord}}[\hat{\Theta}]$ governs a \textbf{typical weight coordinate} $w_h(t) \in \mathbb{R}^2$, decoupled from the other $d-1$ coordinates and driven by effective macroscopic kernels;
+\item $\Psi_{\mathrm{samp}}[\Theta]$ governs a \textbf{typical training sample} $\lambda_{h,\ell}(t) \in \mathbb{R}^{2 \times L}$, decoupled from the other $N-1$ samples.
+\end{itemize}
+At the saddle point ($\delta\mathcal{S}_{\mathrm{eff}} = 0$), causality eliminates all unphysical fields (Appendix~\ref{app:msrjd_sp}), leaving only the three physical order parameters $(C, R, m)$ coupled to the three physical kernels $(\hat{B}, M, \mu)$.
+
+\subsection{Coupled Effective DMFT Equations}
+
+Evaluating the saddle point of~\eqref{eq:S_eff} (Appendix~\ref{app:msrjd_sp}) yields the closed DMFT system organized into two mutually coupled effective processes.
+
+\paragraph{1. Effective single-coordinate process.}
+A generic student weight coordinate $w(t) = (w_1(t), w_2(t))^\top$, paired with a teacher component $w^\star = (w_1^\star, w_2^\star)^\top \sim \mathcal{N}(0, I_2)$, obeys the \textbf{non-Markovian Langevin equation}:
+\begin{equation}
+\partial_t w_h(t) = -\rho\, w_h(t) + \sum_{k=1}^2 \mu_{hk}(t)\, w_k^\star + \sum_{h'=1}^2 \int_0^t \mathrm{d}s\, M_{hh'}(t, s)\, w_{h'}(s) + \xi_h(t) + \eta_h(t),
+\label{eq:eff_langevin}
+\end{equation}
+where:
+\begin{itemize}
+\item $\mu_{hk}(t)$ is the \textbf{signal drift}, aligning head $h$ with teacher direction $w_k^\star$;
+\item $M_{hh'}(t, s)$ (causal, non-zero for $t \ge s$) is the \textbf{memory kernel} (Onsager reaction term), encoding how past weights $w_{h'}(s)$ imprint on current gradients through the quenched dataset;
+\item $\xi_h(t)$ is a centered \textbf{colored Gaussian noise}, independent of $w^\star$ and $w(0)$, with covariance $\mathbb{E}[\xi_h(t)\,\xi_{h'}(s)] = \hat{B}_{hh'}(t, s)$. It represents the intrinsic quenched-sample noise ($\alpha < \infty$) and persists even under pure gradient flow ($T = 0$).
+\end{itemize}
+
+Because $L_2$ regularization is quadratic, Eq.~\eqref{eq:eff_langevin} is \textbf{strictly linear} in $w_h(t)$. The correlators $(R, m, C)$ therefore close without any coordinate Monte-Carlo sampling as exact deterministic integro-differential equations (Appendix~\ref{app:msrjd_sp}):
+\begin{align}
+\partial_t R_{hh'}(t, s) &= -\rho\, R_{hh'}(t, s) + \sum_{a=1}^2 \int_s^t \mathrm{d}u\, M_{ha}(t, u)\, R_{ah'}(u, s), \qquad R_{hh'}(s^+, s) = \delta_{hh'}, \label{eq:dmft_R} \\[0.4em]
+\partial_t m_{hk}(t) &= -\rho\, m_{hk}(t) + \mu_{hk}(t) + \sum_{a=1}^2 \int_0^t \mathrm{d}s\, M_{ha}(t, s)\, m_{ak}(s), \label{eq:dmft_m} \\[0.4em]
+\partial_t C_{hh'}(t, s) &= -\rho\, C_{hh'}(t, s) + \sum_{k=1}^2 \mu_{hk}(t)\, m_{h'k}(s) + \sum_{a=1}^2 \int_0^t \mathrm{d}u\, M_{ha}(t, u)\, C_{ah'}(u, s) \nonumber \\
+&\quad + \sum_{a=1}^2 \int_0^s \mathrm{d}u\, \hat{B}_{ha}(t, u)\, R_{h'a}(s, u) + 2T\, R_{h'h}(s, t). \label{eq:dmft_C}
+\end{align}
+
+\paragraph{2. Effective single-sample process (Volterra equation).}
+On the data side, a typical sample is characterized by values $v_\ell \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, 1)$, teacher fields $\lambda_{k,\ell}^\star \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, 1)$, and centered Gaussian \textbf{cavity local fields} $\omega_{h,\ell}(t)$ (independent across tokens $\ell$) with covariance fixed by the order parameters:
+\begin{equation}
+\mathbb{E}\!\left[\omega_{h,\ell}(t)\,\omega_{h',\ell'}(s)\right] = \delta_{\ell\ell'}\, C_{hh'}(t, s),
+\qquad
+\mathbb{E}\!\left[\omega_{h,\ell}(t)\,\lambda_{k,\ell'}^\star\right] = \delta_{\ell\ell'}\, m_{hk}(t).
+\label{eq:cavity_cov}
+\end{equation}
+Physically, $\omega_{h,\ell}(t)$ is the local field predicted at time $t$ on an unseen \emph{test} sample; the instantaneous generalization error is thus directly evaluated on $\omega(t)$:
+\begin{equation}
+\mathcal{E}_g(t) = \frac{1}{2}\,\mathbb{E}_{\omega, \lambda^\star}\!\left[\sum_{\ell=1}^L \big(\delta A_\ell(\omega(t), \lambda^\star)\big)^2\right].
+\end{equation}
+For a sample belonging to the training set $\mathcal{D}$, the local field $\lambda_{h,\ell}(t)$ additionally experiences the cumulative reaction of all its past gradient contributions, governed by the \textbf{nonlinear Volterra integral equation}:
+\begin{equation}
+\lambda_{h,\ell}(t) = \omega_{h,\ell}(t) - \sum_{h'=1}^2 \int_0^t \mathrm{d}s\, R_{hh'}(t, s)\, g_{h',\ell}\big(\lambda(s), \lambda^\star, v\big), \qquad \ell = 1, \dots, L.
+\label{eq:volterra}
+\end{equation}
+This is the exact dynamical counterpart of the Moreau optimality condition~\eqref{eq:moreau} ($\tilde{\lambda}_{\mathrm{prox},\ell} = \omega_\ell - V\,g_\ell$), where the static susceptibility $V$ is replaced by causal convolution with $R(t, s)$. Crucially for Section~4, because $R(t, s) = 0$ for $s \ge t$, Eq.~\eqref{eq:volterra} is strictly causal and marches forward in time without any non-convex inner optimization.
+
+\paragraph{3. Self-consistent closure of the kernels.}
+The three effective kernels feeding~\eqref{eq:dmft_R}--\eqref{eq:dmft_C} are expectations over the sample process~\eqref{eq:volterra}:
+\begin{align}
+\hat{B}_{hh'}(t, s) &= \alpha \sum_{\ell=1}^L \mathbb{E}_{\omega, \lambda^\star, v}\!\left[g_{h,\ell}(t)\, g_{h',\ell}(s)\right], \label{eq:closure_B} \\
+M_{hh'}(t, s) &= -\alpha \sum_{\ell=1}^L \mathbb{E}_{\omega, \lambda^\star, v}\!\left[\frac{\delta g_{h,\ell}(t)}{\delta \omega_{h',\ell}(s)}\right], \label{eq:closure_M} \\
+\mu_{hk}(t) &= -\alpha \sum_{\ell=1}^L \mathbb{E}_{\omega, \lambda^\star, v}\!\left[\left.\frac{\partial g_{h,\ell}(t)}{\partial \lambda_{k,\ell}^\star}\right|_{\omega\text{ fixed}}\right]. \label{eq:closure_mu}
+\end{align}
+Two structural identities simplify both interpretation and computation (Appendix~\ref{app:msrjd_sp}):
+\begin{itemize}
+\item \textbf{Memory-kernel decomposition:} in~\eqref{eq:volterra}, $\lambda(t)$ depends instantaneously on $\omega(t)$ and retardedly on $\omega(s)$ for $s < t$. Hence $M$ splits into an \emph{instantaneous friction} (an effective weight decay induced by the mean local curvature of the loss) and a \emph{strictly retarded memory}:
+\begin{equation}
+M_{hh'}(t, s) = -\Gamma_{hh'}(t)\,\delta(t - s) + M_{hh'}^{\mathrm{ret}}(t, s)\,\Theta(t - s),
+\qquad
+\Gamma_{hh'}(t) \equiv \alpha \sum_{\ell=1}^L \mathbb{E}\!\left[\frac{\partial g_{h,\ell}(t)}{\partial \lambda_{h',\ell}(t)}\right].
+\label{eq:M_decomp}
+\end{equation}
+\item \textbf{Stein identity for the signal:} applying Stein's lemma with respect to $\lambda_k^\star$ simplifies $\mu_{hk}(t) + \sum_a \int_0^t M_{ha}(t,s)\,m_{ak}(s)\,\mathrm{d}s$ identically to $-\alpha\sum_\ell \mathbb{E}[g_{h,\ell}(t)\,\lambda_{k,\ell}^\star]$, reducing~\eqref{eq:dmft_m} to
+\begin{equation}
+\partial_t m_{hk}(t) = -\rho\, m_{hk}(t) - \alpha \sum_{\ell=1}^L \mathbb{E}_{\omega, \lambda^\star, v}\!\left[g_{h,\ell}(t)\,\lambda_{k,\ell}^\star\right].
+\label{eq:dmft_m_compact}
+\end{equation}
+\end{itemize}
+
+\subsection{Consistency Checks and Projection onto the $(+, -)$ Eigenbasis}
+
+The analytical consistency of~\eqref{eq:dmft_R}--\eqref{eq:closure_mu} is verified by two exact reductions (proved in Appendix~\ref{app:dmft_checks}) unifying Sections~1, 2, and~3:
+
+\begin{itemize}
+\item \textbf{Online limit ($\alpha \to \infty$, bridge to Section~1):} passing to rescaled time $\tau = \alpha t$ at $T = 0$, the reaction integral in~\eqref{eq:volterra} vanishes as $O(\alpha^{-1})$ so $\lambda \to \omega$. Both colored noise $\hat{B}$ and retarded memory $M^{\mathrm{ret}}$ vanish as $O(\alpha^{-1})$, while the instantaneous friction $-\Gamma\,\delta(t-s)$ recombines with $\mu$ via Stein's lemma to recover exactly the gradient-flow ODEs~\eqref{eq:ode_m}--\eqref{eq:ode_C}.
+\item \textbf{Stationary equilibrium limit ($t, s \to \infty$ then $T \to 0$, bridge to Section~2):} if the dynamics relaxes to a time-translation-invariant ergodic state satisfying the fluctuation--dissipation theorem $R(\tau) = -\frac{1}{T}\partial_\tau C(\tau)\,\Theta(\tau)$, the static susceptibility identifies with the integrated response $V = \int_0^\infty R(\tau)\,\mathrm{d}\tau = \beta_{\mathrm{th}}(C - q)$. As $T \to 0$, Eq.~\eqref{eq:volterra} reduces exactly to the Moreau envelope~\eqref{eq:moreau} and Eqs.~\eqref{eq:dmft_R}--\eqref{eq:dmft_C} reproduce the RS saddle-point equations~\eqref{eq:rs_sp} term by term.
+\end{itemize}
+
+DMFT thus rigorously encompasses both earlier theories as limiting cases while remaining exact out of equilibrium—precisely where fluctuation--dissipation breaks down and non-convexity traps training trajectories (Figure~\ref{fig:erm_isotropic}).
+
+\paragraph{Projection onto the symmetric/antisymmetric eigenbasis $(+, -)$.}
+As in Section~2.3, whenever the initial law respects the joint symmetry $(w_1, w_1^\star) \leftrightarrow (w_2, w_2^\star)$, all $2 \times 2$ matrices ($C, R, m, M, \hat{B}, \mu$) are circulant and diagonalize simultaneously in the basis $e_\pm = \frac{1}{\sqrt{2}}(1, \pm 1)^\top$ ($X_\pm \equiv X_{11} \pm X_{12}$, with $m_+ = 2m_s$ and $m_- = 2\epsilon$). Under pure gradient flow ($T = 0$), the coordinate sector decouples into two \textbf{purely scalar} systems ($a \in \{+, -\}$):
+\begin{equation}
+\begin{cases}
+\partial_t R_a(t, s) = -\rho\, R_a(t, s) + \int_s^t \mathrm{d}u\, M_a(t, u)\, R_a(u, s), \qquad R_a(s^+, s) = 1, \\[0.4em]
+\partial_t m_a(t) = -\rho\, m_a(t) - \alpha \sum_{\ell=1}^L \mathbb{E}\!\left[g_{a,\ell}(t)\,\lambda_{a,\ell}^\star\right], \\[0.4em]
+\partial_t C_a(t, s) = -\rho\, C_a(t, s) + \mu_a(t)\, m_a(s) + \int_0^t \mathrm{d}u\, M_a(t, u)\, C_a(u, s) + \int_0^s \mathrm{d}u\, \hat{B}_a(t, u)\, R_a(s, u),
+\end{cases}
+\label{eq:dmft_pm}
+\end{equation}
+with $\mu_a(t) = -\alpha\sum_\ell \mathbb{E}[g_{a,\ell}(t)\lambda_{a,\ell}^\star] - \int_0^t M_a(t,s)\,m_a(s)\,\mathrm{d}s$. The two cavity fields $\omega_{+,\ell}(t)$ and $\omega_{-,\ell}(t)$ are independent Gaussian processes coupled solely through the nonlinear force $g_{\pm,\ell} = \frac{1}{\sqrt{2}}(g_{1,\ell} \pm g_{2,\ell})$ in the Volterra equation:
+\begin{equation}
+\lambda_{a,\ell}(t) = \omega_{a,\ell}(t) - \int_0^t \mathrm{d}s\, R_a(t, s)\, g_{a,\ell}\big(\lambda_+(s), \lambda_-(s), \lambda^\star, v\big), \qquad a \in \{+, -\}.
+\label{eq:volterra_pm}
+\end{equation}
+
+This projection clarifies the physics of isotropic initialization ($w_1(0), w_2(0) \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, \sigma_0^2 I_d)$): we have $C_+(0, 0) = C_-(0, 0) = \sigma_0^2 > 0$ with $m_+(0) = m_-(0) = 0$. From $t = 0$, the antisymmetric noise sector $C_-(t, s)$ is therefore active and competes with the growth of the specialization signal $m_-(t) = 2\epsilon(t)$. System~\eqref{eq:dmft_pm}--\eqref{eq:volterra_pm} is the direct foundation of our numerical solver in Section~4.
+
+% ==============================================================================
+\section{Numerical DMFT Solver, Cross-Validation, and Dynamical Thresholds}
+% ==============================================================================
+
+We now solve the closed integro-differential system~\eqref{eq:dmft_pm}--\eqref{eq:volterra_pm} numerically, validate it quantitatively against finite-dimensional gradient descent, and extract the complete finite-$\alpha$ specialization phenomenology: the dynamical threshold $\alpha_{\mathrm{dyn}}$, the statistical--computational gap, and the impact of weight decay $\rho$, softmax selectivity $\beta$, Langevin noise, and mini-batch SGD.
+
+\subsection{Numerical Methods and DMFT Solver Architecture}
+
+Solving nonlinear DMFT equations numerically presents three technical challenges: handling the singular instantaneous part $-\Gamma(t)\,\delta(t-s)$ of $M(t,s)$, computing the functional derivative $\delta g / \delta \omega$ without inverting ill-conditioned temporal covariance matrices, and preserving exact $\mathbb{Z}_2$ symmetry during Monte-Carlo sampling. Our solver resolves all three via an exact discrete-time formulation:
+
+\begin{itemize}
+\item \textbf{Exact microscopic discretization:} rather than approximating the continuous equations by quadrature, we discretize microscopic gradient flow directly via explicit Euler with step size $\Delta t$ on $t_n = n\Delta t$ ($n = 0, \dots, K-1$). The corresponding discrete DMFT equations (Appendix~\ref{app:dmft_disc}) are algebraically exact for that $\Delta t$: instantaneous friction and retarded memory merge into a single lower-triangular matrix $M_{n,m}^{(a)}$ ($m \le n$), eliminating discretization mismatch when comparing against PyTorch simulations at the same $\Delta t$.
+\item \textbf{Exact tangent propagation of the memory kernel:} evaluating $M_{n,m}^{(a)}$ via Novikov's theorem would require inverting the temporal covariance $S_{n,m}^{(a)} = C_{n,m}^{(a)} - m_a^n m_a^m$, which becomes numerically singular for $K \gtrsim 30$. Instead, we differentiate the discrete Volterra equation directly to propagate the tangent matrix $G_{n,m} \equiv \frac{\partial g^n}{\partial \omega^m} \in \mathbb{R}^{2L \times 2L}$ using the exact analytical Jacobian $J^n = \frac{\partial g^n}{\partial \lambda^n}$ (Appendix~\ref{app:softmax_jac}). For $L = 3$, all operations act on $6 \times 6$ matrices, making the recursion exact, unconditionally stable, and GPU-vectorizable in contiguous batches.
+\item \textbf{Symmetric matrix square root and Common Random Numbers:} generating cavity fields $\tilde{\omega}_{a,\ell} \sim \mathcal{N}(0, S^{(a)})$ with a non-symmetric factor $U\Lambda^{1/2}$ suffers from arbitrary eigenvector sign flips when eigenvalues cross, destabilizing Picard iterations. Using the symmetric square root $S^{1/2} = U \operatorname{diag}(\max(\Lambda, \epsilon))^{1/2} U^\top$ (computed via CPU LAPACK eigendecomposition to avoid GPU cuSOLVER failures on low-rank matrices) ensures smooth fixed-point convergence.
+\item \textbf{Noise-antithetic sampling:} to measure linear growth rates from a tiny initial asymmetry ($\epsilon_0 = 10^{-3}$), standard Monte-Carlo noise $O(M_{\mathrm{MC}}^{-1/2})$ artificially breaks head symmetry. Pairing every sample with its cavity-noise mirror image $(\lambda_+^\star, \lambda_-^\star, Z_+, -Z_-, v)$—flipping only $Z_- \mapsto -Z_-$ at fixed $\lambda_-^\star$—ensures $g_- \mapsto -g_-$ and hence $g_-\lambda_-^\star \mapsto -g_-\lambda_-^\star$ at $\epsilon = 0$. This cancels the symmetry-breaking bias on $d_-$ to machine precision ($\sim 10^{-7}$ in \texttt{float32}) at zero extra cost, preventing spurious sign flips in $\epsilon(t)$.
+\item \textbf{Mixed-precision damped Picard iteration:} the Monte-Carlo and tangent-propagation blocks run in \texttt{float32} on GPU with preallocated contiguous buffers and VRAM-aware adaptive chunking, while the deterministic $K \times K$ coordinate updates and spectral decompositions remain in \texttt{float64}. Initializing $R^{(a)}$ with an $\alpha$-adapted decay rate ($\rho + 0.5\alpha$) and damping $\gamma_{\mathrm{damp}} \in [0.18,\, 0.35]$ achieves convergence below $10^{-4}$ across all tested $\alpha \le 10$.
+\end{itemize}
+
+\subsection{Cross-Validation: DMFT vs.\ Finite-$d$ Gradient Descent}
+
+We compare trajectories predicted by the DMFT solver ($M_{\mathrm{MC}} = 8000$, i.e.\ $4000$ independent draws plus $4000$ $\mathbb{Z}_2$ mirrors) against full-batch explicit-Euler gradient descent at finite dimension ($d = 1000$, averaged over $10$ seeds; $L = 3$, $\beta = 2.5$, $\rho = 0.05$, $\sigma_0 = 0.5$, $\epsilon_0 = 0.05$) across the three representative regimes identified in Section~2:
+
+\begin{itemize}
+\item \textbf{Easy specialized regime ($\alpha = 10.0$, Figure~\ref{fig:dmft_alpha10}):} DMFT accurately reproduces the full microscopic trajectory, including the rapid non-monotonic short-time transient (sharp dip in $C_+(t,t)$ and peak in $C_-(t,t)$ around $t \approx 0.05$). After briefly visiting the symmetric plateau ($m_s \approx 0.30$ near $t \approx 0.25$), $\epsilon(t)$ takes off and joins $m_s(t)$ above $0.40$, driving both $\mathcal{E}_{\mathrm{train}}(t)$ and $\mathcal{E}_g(t)$ down to $0.004$, in agreement with the RS global minimum of Section~2.
+\item \textbf{Critical slowing-down regime ($\alpha = 4.0$, Figure~\ref{fig:dmft_alpha4}):} quantitative agreement remains tight between DMFT and $d = 1000$ GD. While $\mathcal{E}_{\mathrm{train}}(t)$ collapses rapidly toward $0.01$, the growth of $\epsilon(t)$ slows dramatically and the generalization error stalls on a plateau around $\mathcal{E}_g \approx 0.08$. This directly exposes the trapping mechanism inferred in Section~2: rapid interpolation of the $N = 4d$ quenched samples shrinks the residuals $\Delta^\mu$, starving the antisymmetric sector of the gradient signal needed to complete specialization.
+\item \textbf{Non-specialized interpolation phase ($\alpha = 1.0$, Figure~\ref{fig:dmft_alpha1}):} below the statistical threshold, the student rapidly interpolates the training data ($\mathcal{E}_{\mathrm{train}} \to 0.007$) while maintaining a large generalization error ($\mathcal{E}_g \approx 0.24$). After a brief short-time transient (a slight bump in $\epsilon(t)$ to $\approx 0.053$ and a peak in $C_-(t,t)$ around $t \approx 0.2$), the asymmetry decays slowly under weight decay and $C_-(t,t)$ relaxes steadily.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig08_dmft_vs_gd_alpha_10.0.pdf}
+\caption{Cross-validation of DMFT (solid) vs.\ finite-$d$ gradient descent at $d = 1000$ (dashed, mean $\pm$ std over $10$ seeds) in the easy specialized regime ($\alpha = 10.0$, $\Delta t = 0.025$, $L = 3$, $\beta = 2.5$, $\rho = 0.05$).}
+\label{fig:dmft_alpha10}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig09_dmft_vs_gd_alpha_4.0.pdf}
+\caption{Cross-validation of DMFT vs.\ finite-$d$ gradient descent ($d = 1000$, $10$ seeds) in the critical slowing-down regime ($\alpha = 4.0$, $\Delta t = 0.04$). The rapid drop in $\mathcal{E}_{\mathrm{train}}(t)$ contrasts with sluggish specialization $\epsilon(t)$ and a generalization plateau.}
+\label{fig:dmft_alpha4}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig10_dmft_vs_gd_alpha_1.0.pdf}
+\caption{Cross-validation of DMFT vs.\ finite-$d$ gradient descent ($d = 1000$, $10$ seeds) in the non-specialized interpolation phase ($\alpha = 1.0$, $\Delta t = 0.05$).}
+\label{fig:dmft_alpha1}
+\end{figure}
+
+\paragraph{Non-equilibrium signature of two-time kernels.}
+Figure~\ref{fig:dmft_kernels} displays the antisymmetric two-time functions at $\alpha = 4.0$, explicitly separating the two components of~\eqref{eq:M_decomp}. The response $R_-(t,s)$ is strictly causal and its decay width in $t - s$ broadens noticeably as waiting time $s$ grows: this breakdown of time-translation invariance signals \textbf{dynamical slowing down} (aging-like behavior). Masking the diagonal and rescaling the strictly lower-triangular entries by $1/\Delta t$ reveals the retarded memory density $M_-^{\mathrm{ret}}(t,s)$ ($s < t$) as a clear positive Onsager-reaction band trailing behind the diagonal, while the fourth panel isolates the instantaneous friction $\Gamma_-(t) = -M_{n,n}^{(-)}$ (starting negative at $\Gamma_-(0) \approx -0.78 < 0$, reflecting an initial local instability/anti-friction, before crossing zero rapidly and settling near $\Gamma_- \approx 1.1$).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig11_two_time_kernels_alpha_4.0.pdf}
+\caption{Two-time functions of the antisymmetric sector at $\alpha = 4.0$: correlation $C_-(t,s)$, causal response $R_-(t,s)$ (showing increasing relaxation time with waiting time $s$), strictly retarded memory density $M_-^{\mathrm{ret}}(t,s) = M_{n,m}^{(-)}/\Delta t$ ($s < t$, diagonal masked), and instantaneous friction $\Gamma_-(t) = -M_{n,n}^{(-)}$.}
+\label{fig:dmft_kernels}
+\end{figure}
+
+\subsection{Dynamical Instability Sweep and Critical Slowing Down}
+
+To characterize the onset of dynamical specialization from a quasi-isotropic initialization without Monte-Carlo bias, we sweep $\alpha \in [0.6,\, 10.0]$ ($16$ values) at $\epsilon_0 = 10^{-3}$ using the unbiased noise-antithetic pairing on a uniform grid ($K = 100$) averaged over $3$ independent Monte-Carlo seeds ($M_{\mathrm{MC}} = 4000$ per seed, all converged below $10^{-4}$). We extract the effective linear growth rate $\gamma_{\mathrm{dyn}}(\alpha)$ of $\ln(|\epsilon(t)|/\epsilon_0)$ on a common physical window $t \in [0.8,\, 1.98]$ (Figure~\ref{fig:dmft_sweep}).
+
+\begin{itemize}
+\item \textbf{Smooth onset of $\gamma_{\mathrm{dyn}}(\alpha)$ near $\alpha_{\mathrm{stat}}$:} once the $\epsilon = 0$ Monte-Carlo bias is rigorously cancelled, $\ln(|\epsilon(t)|/\epsilon_0)$ evolves smoothly without spurious sign flips. The effective growth rate $\gamma_{\mathrm{dyn}}(\alpha)$ increases monotonically with $\alpha$, crossing zero around $\alpha \approx 1.3\text{--}1.4$—slightly above the static RS onset $\alpha_{\mathrm{stat}} \approx 0.85$, because the initial orthogonal variance $C_-(0,0) = \sigma_0^2 = 0.25$ and early interpolation damp the antisymmetric mode (from $\gamma_{\mathrm{dyn}} = -0.02 \pm 0.01$ at $\alpha = 1.0$ to $+0.01 \pm 0.01$ at $\alpha = 1.5$), and growing steadily thereafter ($\gamma_{\mathrm{dyn}} = 0.31 \pm 0.03$ at $\alpha = 4.0$, $0.53 \pm 0.04$ at $\alpha = 6.0$, and $0.89 \pm 0.10$ at $\alpha = 10.0$).
+\item \textbf{Sluggish slowing-down window and origin of ERM trapping:} although the linear mode becomes weakly unstable already above $\alpha_{\mathrm{stat}}$, Figure~\ref{fig:dmft_sweep} (left and right panels) shows that across the intermediate window $\alpha \in [1.5,\, 5.5]$, $\ln(|\epsilon(t)|/\epsilon_0)$ flattens rapidly at later times as training-set interpolation shrinks the residuals $\Delta^\mu$ and starves the antisymmetric gradient. Consequently, at $t = 1.98$, $|\epsilon(t)|$ remains negligible throughout $\alpha \le 5$ and only begins to pull away for $\alpha \gtrsim 6$ (reaching $\approx 0.013$ at $\alpha = 10$ from $\epsilon_0 = 10^{-3}$, while the exponential takeoff is already clear on the log-scale left panel). This pronounced \textbf{critical slowing down}—combined with finite-$d$ dataset fluctuations that compete with the weak antisymmetric drift—directly accounts for the bimodal trapping observed in finite-$d$ ERM across $\alpha \in [2,\, 7]$ (Figure~\ref{fig:erm_isotropic}).
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig12_dmft_alpha_sweep.pdf}
+\caption{Unbiased DMFT $\alpha$-sweep from quasi-isotropic initialization ($\epsilon_0 = 10^{-3}$, noise-antithetic sampling, $K = 100$, averaged over $3$ MC seeds at $M_{\mathrm{MC}} = 4000$, $L = 3$, $\beta = 2.5$, $\rho = 0.05$): evolution of $\ln(|\epsilon(t)|/\epsilon_0)$, effective growth rate $\gamma_{\mathrm{dyn}}(\alpha)$ (MC mean $\pm$ std on $t \in [0.8, 1.98]$) vs.\ the static RS onset ($\epsilon_{\mathrm{RS}} = 0.02$ at $\alpha \approx 0.85$), and macroscopic state reached at $t = 1.98$.}
+\label{fig:dmft_sweep}
+\end{figure}
+
+\subsection{Influence of Weight Decay $\rho$ and Softmax Inverse Temperature $\beta$}
+
+Figure~\ref{fig:dmft_hyperparam} probes the sensitivity of specialization dynamics to $\rho$ and $\beta$ inside the critical zone ($\alpha = 4.0$, $\epsilon_0 = 0.05$, $7$ values per parameter, $M_{\mathrm{MC}} = 3000$). The two hyperparameters play qualitatively distinct roles:
+
+\begin{itemize}
+\item \textbf{Specialization--generalization trade-off in weight decay ($\rho \in [0.005,\, 0.25]$):} across the tested range, increasing $\rho$ monotonically dampens specialization ($\epsilon(T)$ decreases from $0.202$ at $\rho = 0.005$ to $0.158$ at $\rho = 0.25$) through the linear restoring force $-\rho m_-$. Simultaneously, however, larger $\rho$ improves generalization ($\mathcal{E}_g(T)$ drops monotonically from $0.082$ to $0.069$) by suppressing orthogonal overfitting ($S_\pm$). Weight decay thus mediates a clean trade-off between faster head differentiation and tighter variance control. (The tested range $\rho \le 0.25$ probes the variance-dominated left side of the bias--variance U-curve; pushing $\rho$ much larger eventually suppresses the signal overlaps $(m_s, \epsilon)$ themselves and drives $\mathcal{E}_g(T)$ back up toward the null error.)
+\item \textbf{Non-monotonic bell-shaped optimum in softmax selectivity ($\beta \in [1.0,\, 4.5]$):} specialization follows a sharp bell-shaped curve peaking around $\beta \in [2.5,\, 3.0]$ ($\epsilon(T) \approx 0.192$). For overly soft attention ($\beta = 1.0$), the nonlinear instability coupling (scaling as $\beta^2$ in~\eqref{eq:lyapunov}) is too weak and specialization stalls ($\epsilon(T) \approx 0.057$). Conversely, for overly sharp attention ($\beta = 4.5$), specialization starts quickly at short times ($t \lesssim 0.5$) but saturates prematurely ($\epsilon(T) \approx 0.128$). To compare generalization across $\beta$ without the trivial scaling of the teacher's target variance, Figure~\ref{fig:dmft_hyperparam} plots the normalized error $\mathcal{E}_g(T)/\mathcal{E}_g(0)$: it rises gently from $\approx 0.075$ ($\beta = 1.0$) to $\approx 0.165$ ($\beta = 3.0$) as sharper teachers increase the misspecification gap of non-specialized heads, then jumps abruptly to $\approx 0.28$ at $\beta = 4.5$ as attention saturation ($A_{h,\ell} \to \{0, 1\}$) kills softmax derivatives and roughens the non-convex landscape. (Note that $\beta$ is shared by both teacher and student: sending $\beta \to 0$ does not improve learning in practice, but instead linearizes the teacher target itself so that even non-specialized heads approximate it easily.)
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig13_dmft_hyperparam.pdf}
+\caption{Sensitivity of DMFT trajectories ($\epsilon(t)$, left) and final trade-off curves ($\epsilon(T)$ alongside $\mathcal{E}_g(T)$ for $\rho$ and normalized $\mathcal{E}_g(T)/\mathcal{E}_g(0)$ for $\beta$, right) to weight decay $\rho \in [0.005, 0.25]$ (top) and softmax inverse temperature $\beta \in [1.0, 4.5]$ (bottom) at $\alpha = 4.0$, $\epsilon_0 = 0.05$.}
+\label{fig:dmft_hyperparam}
+\end{figure}
+
+\subsection{Effect of Stochastic Noise: Langevin Dynamics and Mini-Batch SGD}
+
+A natural question raised by the sluggish trapping window $\alpha \in [1.5,\, 5.5]$ is whether stochastic noise—either isotropic thermal noise (Langevin dynamics at $T > 0$) or state-dependent anisotropic noise from mini-batch SGD—enables the network to accelerate escape and close the statistical--computational gap.
+
+Figures~\ref{fig:noise_25} and~\ref{fig:noise_40} compare both mechanisms at two representative points: deep inside the slowing-down window ($\alpha = 2.5$) and at $\alpha = 4.0$, matching the physical time scale $t = n\Delta t$ ($\epsilon_0 = 0.05$, $T_{\max} = 4.0$), using high-precision DMFT ($M_{\mathrm{MC}} = 6000$) and $60$-seed finite-$d$ SGD ($d = 500$).
+
+\begin{itemize}
+\item \textbf{Isotropic thermal noise in high dimension (DMFT Langevin, $T \in \{0,\, 0.005,\, 0.02,\, 0.05\}$):} at $\alpha = 2.5$, increasing $T$ leaves $\epsilon(t)$ nearly unchanged while monotonically lifting the generalization error floor $\mathcal{E}_g(t)$; at $\alpha = 4.0$, it additionally slows $\epsilon(t)$ directly. Unlike low-dimensional intuition where thermal agitation helps cross potential barriers, isotropic white noise in $d \to \infty$ injects a fraction $(d - 2)/d \to 1$ of its variance into the orthogonal subspace, inflating the weight norms $C_\pm$ and diluting the useful gradient without favoring the 2D signal plane. Direct finite-$d$ Langevin tests at $\alpha = 2.5$ confirm this dimensional mechanism: at $d = 500$ ($15$ seeds), $\epsilon(T)$ decreases monotonically from $0.085$ ($T = 0$) to $0.082$ ($T = 0.15$), whereas at low dimension $d = 50$ ($30$ seeds), $|\epsilon(T)|$ rises modestly from $0.078$ to $0.105$ because the $O(T/d)$ noise projection onto the 2D signal plane remains non-negligible—yet even at $d = 50$, orthogonal noise injection still inflates $\mathcal{E}_g(T)$ sharply ($0.124 \to 0.272$).
+\item \textbf{Anisotropic mini-batch SGD noise ($d = 500$, $60$ seeds, $B/N \in \{1.0,\, 0.25,\, 0.1,\, 0.05\}$):} mini-batch noise behaves qualitatively differently. Small batches ($B/N = 0.05$) provide a \textbf{short-time transient boost} ($t \in [0.2,\, 1.5]$), particularly visible at $\alpha = 2.5$ where $\epsilon(t)$ lifts off earlier than in full-batch GD. At longer times ($t \to 4$), however, this head start fades: seed-to-seed variance widens, $\epsilon(t)$ falls below full-batch at $\alpha = 4.0$, and $\mathcal{E}_g(t)$ remains noticeably higher.
+\end{itemize}
+
+Thus, at constant learning rate, neither isotropic Langevin noise nor mini-batch noise closes the dynamical gap in high dimension. Yet the contrast between SGD's early anisotropic boost and late-time generalization floor directly illustrates the practical logic of \emph{learning-rate decay schedules}: leveraging anisotropic noise early to trigger symmetry breaking, then annealing the step size to settle into the specialized basin.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig14_noise_study_alpha_2.5.pdf}
+\caption{Effect of stochastic noise inside the slowing-down window ($\alpha = 2.5$, $\epsilon_0 = 0.05$): high-precision DMFT Langevin dynamics ($M_{\mathrm{MC}} = 6000$, $T \ge 0$, top) and mini-batch SGD at $d = 500$ averaged over $60$ seeds (bottom).}
+\label{fig:noise_25}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig15_noise_study_alpha_4.0.pdf}
+\caption{Effect of stochastic noise at $\alpha = 4.0$ ($\epsilon_0 = 0.05$): high-precision DMFT Langevin dynamics ($M_{\mathrm{MC}} = 6000$, top) and mini-batch SGD at $d = 500$ averaged over $60$ seeds (bottom).}
+\label{fig:noise_40}
+\end{figure}
+
+\subsection{Global Synthesis and Perspectives}
+
+Together, the four stages of this study build a unified analytical and numerical picture of multi-head attention specialization in high dimension:
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Regime / Theory} & \textbf{Core Tool} & \textbf{Threshold / Scale} & \textbf{Key Phenomenology} \\
+\midrule
+Online ($\alpha \to \infty$) & Closed ODEs, linear stability & $N_{\mathrm{esc}} \sim \dfrac{d\ln d}{2\eta\gamma}$ & Unstable symmetric plateau ($\gamma > 0$), logarithmic escape time \\[0.6em]
+Static (finite $\alpha$) & RS replicas, Moreau envelope & $\alpha_{\mathrm{stat}} \approx 0.85$ ($\epsilon \ge 0.02$) & Continuous 2nd-order transition, early noise decorrelation ($S_- > 0$) \\[0.6em]
+DMFT (finite $\alpha$) & MSRJD, Volterra, Picard & $\gamma_{\mathrm{dyn}} = 0$ at $\alpha \approx 1.3\text{--}1.4$; slow $\alpha \in [1.5, 5.5]$; takeoff $\alpha \gtrsim 6$ & Critical slowing down after $\alpha_{\mathrm{stat}}$, bimodal ERM trapping, rapid takeoff at large $\alpha$ \\
+\bottomrule
+\end{tabularx}
+\caption{Summary of analytical and numerical results for the minimal $H = 2$ cross-attention model ($L = 3$, $\beta = 2.5$, $\rho = 0.05$).}
+\label{tab:global_summary}
+\end{table}
+
+These findings connect directly to recent statistical-mechanics analyses of high-dimensional attention. The online saddle mechanism (Section~1) and the static phase transition accompanied by early head decorrelation (Section~2) echo recent studies of single-location softmax attention~\cite{sagitova2026, catteau2026}, while our derivation and numerical solution of finite-$\alpha$ non-equilibrium DMFT (Sections~3 and~4) provide a complete dynamical characterization of critical slowing down, bimodal trapping, and the statistical--computational gap.
+
+Two natural extensions directly follow. First, generalizing the formalism to $H > 2$ heads and $K > 2$ target directions would allow analyzing the sequential specialization cascades observed in deep Transformers. Second, moving to bilinear matrix queries $Q_h \in \mathbb{R}^{d \times d}$ (scaling $\alpha = N / d^2$) would couple this symmetry-breaking mechanism to the joint learning of semantic and positional representations.
+
+\clearpage
+\appendix
+
+% ==============================================================================
+\section{Derivation of Online ODEs and Integration over $v$}
+% ==============================================================================
+
+\subsection{Microscopic Gradient}
+\label{app:grad}
+
+For the instantaneous loss $\mathcal{L} = \frac{1}{2}\Delta^2$ with $\Delta = \hat{y} - y$, the gradient with respect to $w_h$ is $\nabla_{w_h}\mathcal{L} = \Delta \, \nabla_{w_h}\hat{y}$. Since only head $h$ depends on $w_h$, the chain rule gives
+\begin{equation}
+\nabla_{w_h}\hat{y} = \sum_{m=1}^L v_m \sum_{\ell=1}^L \frac{\partial A_{h,m}}{\partial \lambda_{h,\ell}} \nabla_{w_h}\lambda_{h,\ell}
+= \frac{\beta}{\sqrt{d}} \sum_{\ell=1}^L \sum_{m=1}^L v_m A_{h,m}(\delta_{m\ell} - A_{h,\ell})\, x_\ell.
+\end{equation}
+Summing over $m$ and recognizing $z_h = \sum_{m=1}^L A_{h,m} v_m$ yields
+\begin{equation}
+\nabla_{w_h}\mathcal{L} = \frac{\beta}{\sqrt{d}}\,\Delta \sum_{\ell=1}^L A_{h,\ell}(v_\ell - z_h)\, x_\ell
+= \frac{1}{\sqrt{d}} \sum_{\ell=1}^L g_{h,\ell}\, x_\ell,
+\qquad
+g_{h,\ell} \equiv \beta \, \Delta \, A_{h,\ell}(v_\ell - z_h).
+\end{equation}
+
+\subsection{Reduction to the $L = 2$ Limit}
+\label{app:L2}
+
+For $L = 2$, the attention weights of head $h$ are $A_{h,1} = \sigma(\beta(\lambda_{h,1} - \lambda_{h,2}))$ and $A_{h,2} = 1 - A_{h,1}$, where $\sigma(u) = (1 + e^{-u})^{-1} = \frac{1}{2} + \frac{1}{2}\tanh(u/2)$. Head $h$'s output thus rewrites as
+\begin{equation}
+z_h(X, v) = \frac{v_1 + v_2}{2} + \frac{v_1 - v_2}{2}\tanh\!\left(\frac{\beta}{2\sqrt{d}} w_h^\top(x_1 - x_2)\right).
+\end{equation}
+For $H = K = 2$, the constant term $\frac{v_1 + v_2}{2}$ cancels identically in $\Delta = \sum_h z_h - \sum_k z_k^\star$. Setting $\tilde{x} \equiv (x_1 - x_2)/\sqrt{2} \sim \mathcal{N}(0, I_d)$ and $\tilde{\beta} \equiv \beta / \sqrt{2}$, we obtain
+\begin{equation}
+\Delta = \frac{v_1 - v_2}{2} \left[ \sum_{h=1}^2 \tanh\!\left(\tilde{\beta}\frac{w_h^\top \tilde{x}}{\sqrt{d}}\right) - \sum_{k=1}^2 \tanh\!\left(\tilde{\beta}\frac{(w_k^\star)^\top \tilde{x}}{\sqrt{d}}\right) \right].
+\end{equation}
+
+\subsection{Order-Parameter Increments and Continuous-Time Limit}
+
+With $\delta w_h \equiv w_h^{\mu+1} - w_h^\mu = -\frac{\eta}{\sqrt{d}}\sum_{\ell=1}^L g_{h,\ell}\, x_\ell$, the increment of $m_{hk}$ is
+\begin{equation}
+\Delta m_{hk} = \frac{1}{d}\,\delta w_h^\top w_k^\star = -\frac{\eta}{d}\sum_{\ell=1}^L g_{h,\ell}\,\lambda^\star_{k,\ell}.
+\end{equation}
+Likewise, $\Delta C_{hh'} = \frac{1}{d}(\delta w_h^\top w_{h'} + w_h^\top \delta w_{h'} + \delta w_h^\top \delta w_{h'})$ expands to
+\begin{equation}
+\Delta C_{hh'} = -\frac{\eta}{d}\sum_{\ell=1}^L \left(g_{h,\ell}\lambda_{h',\ell} + g_{h',\ell}\lambda_{h,\ell}\right) + \frac{\eta^2}{d} \sum_{\ell=1}^L \sum_{m=1}^L g_{h,\ell} g_{h',m}\left(\frac{x_\ell^\top x_m}{d}\right).
+\end{equation}
+In the limit $d \to \infty$, $\frac{1}{d}x_\ell^\top x_m \to \delta_{\ell m}$: the double sum collapses to a single sum over $\ell$ and the $O(\eta^2)$ term remains $O(1/d)$. Dividing by $\mathrm{d}t = 1/d$ and taking the expectation over $(X, v)$ gives
+\begin{align}
+\frac{\mathrm{d} m_{hk}}{\mathrm{d} t} &= -\eta\,\mathbb{E}_{X,v}\!\left[\sum_{\ell=1}^L g_{h,\ell}\,\lambda^\star_{k,\ell}\right], \\
+\frac{\mathrm{d} C_{hh'}}{\mathrm{d} t} &= -\eta\,\mathbb{E}_{X,v}\!\left[\sum_{\ell=1}^L \left(g_{h,\ell}\lambda_{h',\ell} + g_{h',\ell}\lambda_{h,\ell}\right)\right] + \eta^2\,\mathbb{E}_{X,v}\!\left[\sum_{\ell=1}^L g_{h,\ell} g_{h',\ell}\right].
+\end{align}
+
+\subsection{Gaussian Integration over $v_\ell$ (Wick's Theorem)}
+\label{app:wick}
+
+At fixed keys $X$, $\Delta = \sum_{n=1}^L \delta A_n v_n$ and $(v_\ell - z_h) = \sum_{n=1}^L (\delta_{n\ell} - A_{h,n}) v_n$ are centered Gaussian variables. Using $\mathbb{E}_v[v_n v_m] = \delta_{nm}$, their three elementary covariances are
+\begin{align}
+\mathbb{E}_v[\Delta^2] &= \sum_{m=1}^L (\delta A_m)^2 \equiv \mathcal{V}, \\
+\mathbb{E}_v[\Delta(v_\ell - z_h)] &= \delta A_\ell - \sum_{m=1}^L A_{h,m}\,\delta A_m = \delta A_\ell - \langle \delta A \rangle_{A_h}, \\
+\mathbb{E}_v[(v_\ell - z_h)(v_\ell - z_{h'})] &= 1 - A_{h,\ell} - A_{h',\ell} + \sum_{m=1}^L A_{h,m} A_{h',m} \equiv \mathcal{W}_{hh',\ell}.
+\end{align}
+
+For the $O(\eta)$ drift in $\frac{\mathrm{d} m_{hk}}{\mathrm{d} t}$, averaging over $v$ gives directly
+\begin{equation}
+\mathbb{E}_v\!\left[\sum_{\ell=1}^L g_{h,\ell}\,\lambda^\star_{k,\ell}\right]
+= \beta \sum_{\ell=1}^L A_{h,\ell}\left(\delta A_\ell - \langle\delta A\rangle_{A_h}\right)\lambda^\star_{k,\ell}
+= \beta\,\operatorname{Cov}_{A_h}\!\left(\delta A,\, \lambda^\star_k\right),
+\end{equation}
+and analogously for the linear term of $\frac{\mathrm{d} C_{hh'}}{\mathrm{d} t}$ upon replacing $\lambda^\star_k$ by $\lambda_{h'}$.
+
+For the $O(\eta^2)$ quadratic term, Wick's theorem applied to the fourth moment gives
+\begin{equation}
+\mathbb{E}_v\!\left[\Delta^2 (v_\ell - z_h)(v_\ell - z_{h'})\right]
+= \mathbb{E}_v[\Delta^2]\,\mathbb{E}_v[(v_\ell - z_h)(v_\ell - z_{h'})]
++ 2\,\mathbb{E}_v[\Delta(v_\ell - z_h)]\,\mathbb{E}_v[\Delta(v_\ell - z_{h'})].
+\end{equation}
+Multiplying by $\beta^2 A_{h,\ell} A_{h',\ell}$ and setting $\Phi_{h,\ell} \equiv A_{h,\ell}(\delta A_\ell - \langle\delta A\rangle_{A_h})$ recovers~\eqref{eq:ode_C} exactly.
+
+% ==============================================================================
+\section{Perturbative Expansion Around the Symmetric Plateau}
+\label{app:stab}
+% ==============================================================================
+
+Along the perturbed trajectory $m_{11} = m_{22} = m_s + \epsilon$, $m_{12} = m_{21} = m_s - \epsilon$, the student local fields read $\lambda_{1,\ell} = \bar{\lambda}_\ell + \epsilon\,\Delta\lambda^\star_\ell$ and $\lambda_{2,\ell} = \bar{\lambda}_\ell - \epsilon\,\Delta\lambda^\star_\ell$.
+
+\paragraph{First-order expansion of the softmax.}
+Using $\frac{\partial A_{h,m}}{\partial \lambda_{h,\ell}} = \beta A_{h,m}(\delta_{m\ell} - A_{h,\ell})$, expanding to $O(\epsilon)$ gives
+\begin{align}
+A_{1,\ell} &= \bar{A}_\ell + \epsilon\,\beta\bar{A}_\ell\left(\Delta\lambda^\star_\ell - \langle\Delta\lambda^\star\rangle_{\bar{A}}\right) + O(\epsilon^2), \\
+A_{2,\ell} &= \bar{A}_\ell - \epsilon\,\beta\bar{A}_\ell\left(\Delta\lambda^\star_\ell - \langle\Delta\lambda^\star\rangle_{\bar{A}}\right) + O(\epsilon^2).
+\end{align}
+The linear terms cancel in $A_{1,\ell} + A_{2,\ell}$, so the attention error remains frozen at $O(\epsilon)$:
+\begin{equation}
+\delta A_\ell = \delta\bar{A}_\ell + O(\epsilon^2),
+\qquad
+\delta\bar{A}_\ell \equiv 2\bar{A}_\ell - (A^\star_{1,\ell} + A^\star_{2,\ell}).
+\end{equation}
+
+\paragraph{Lyapunov exponent $\gamma$.}
+In the gradient-flow limit ($\tau = \eta t$), the evolution of $\epsilon = \frac{1}{2}(m_{11} - m_{12})$ obeys
+\begin{equation}
+\frac{\mathrm{d}\epsilon}{\mathrm{d}\tau} = -\frac{\beta}{2}\,\mathbb{E}_X\!\left[\operatorname{Cov}_{A_1}\!\left(\delta A,\, \Delta\lambda^\star\right)\right].
+\end{equation}
+Exchanging the two teachers ($1 \leftrightarrow 2$) maps $\epsilon \mapsto -\epsilon$ and $\Delta\lambda^\star \mapsto -\Delta\lambda^\star$ while leaving $\bar{A}$ and $\delta\bar{A}$ invariant; the right-hand side is therefore odd in $\epsilon$ and vanishes at order $\epsilon^0$.
+
+At order $\epsilon^1$, since $\delta A = \delta\bar{A} + O(\epsilon^2)$, the entire derivative comes from $A_{1,\ell}$ inside the centered covariance
+\begin{equation}
+\operatorname{Cov}_{A_1}\!\left(\delta\bar{A},\, \Delta\lambda^\star\right)
+= \sum_{\ell=1}^L A_{1,\ell}\left(\delta\bar{A}_\ell - \langle\delta\bar{A}\rangle_{A_1}\right)\left(\Delta\lambda^\star_\ell - \langle\Delta\lambda^\star\rangle_{A_1}\right).
+\end{equation}
+Differentiating at $\epsilon = 0$, the terms coming from differentiating $\langle\delta\bar{A}\rangle_{A_1}$ and $\langle\Delta\lambda^\star\rangle_{A_1}$ vanish because $\sum_\ell \bar{A}_\ell(\Delta\lambda^\star_\ell - \langle\Delta\lambda^\star\rangle_{\bar{A}}) = 0$ and $\sum_\ell \bar{A}_\ell(\delta\bar{A}_\ell - \langle\delta\bar{A}\rangle_{\bar{A}}) = 0$, leaving only the derivative of $A_{1,\ell}$:
+\begin{equation}
+\left.\frac{\mathrm{d}}{\mathrm{d}\epsilon}\operatorname{Cov}_{A_1}\!\left(\delta\bar{A},\, \Delta\lambda^\star\right)\right|_{\epsilon=0}
+= \beta \sum_{\ell=1}^L \bar{A}_\ell \left(\delta\bar{A}_\ell - \langle\delta\bar{A}\rangle_{\bar{A}}\right)\left(\Delta\lambda^\star_\ell - \langle\Delta\lambda^\star\rangle_{\bar{A}}\right)^2.
+\end{equation}
+This sum is precisely $\operatorname{Cov}_{\bar{A}}\!\left(\delta\bar{A},\, (\Delta\lambda^\star - \langle\Delta\lambda^\star\rangle_{\bar{A}})^2\right)$. Multiplying by $-\frac{\beta}{2}$ and averaging over $X$ yields~\eqref{eq:lyapunov}:
+\begin{equation}
+\frac{\mathrm{d}\epsilon}{\mathrm{d}\tau} = \gamma \, \epsilon + O(\epsilon^3),
+\qquad
+\gamma = -\frac{\beta^2}{2}\,\mathbb{E}_X\!\left[\operatorname{Cov}_{\bar{A}}\!\left(\delta\bar{A},\, (\Delta\lambda^\star - \langle\Delta\lambda^\star\rangle_{\bar{A}})^2\right)\right].
+\end{equation}
+
+% ==============================================================================
+\section{RS Free-Energy Calculation and ERM Limit}
+% ==============================================================================
+
+\subsection{Hubbard--Stratonovich Transformation and Entropic Potential}
+\label{app:hs}
+
+Grouping replica and head indices into a super-index $A = (a, h) \in \{1, \dots, 2n\}$, we introduce the symmetric matrix $Q \in \mathbb{R}^{2n \times 2n}$ and matrix $m \in \mathbb{R}^{2n \times 2}$ via Fourier representations of Dirac deltas:
+\begin{align}
+\prod_{A \le B} \delta\!\left(d Q_{AB} - w_A^\top w_B\right) &\propto \int \mathrm{d}\hat{Q}\,\exp\!\left(-\frac{d}{2}\operatorname{Tr}(\hat{Q}Q) + \frac{1}{2}\sum_{A,B=1}^{2n} \hat{Q}_{AB}\, w_A^\top w_B\right), \\
+\prod_{A, k} \delta\!\left(d m_{Ak} - w_A^\top w_k^\star\right) &\propto \int \mathrm{d}\hat{m}\,\exp\!\left(-d\operatorname{Tr}(\hat{m}^\top m) + \sum_{A=1}^{2n}\sum_{k=1}^2 \hat{m}_{Ak}\, w_A^\top w_k^\star\right).
+\end{align}
+Setting $M \equiv \beta_{\mathrm{th}}\rho I_{2n} - \hat{Q}$, the integral over weights $w_A \in \mathbb{R}^d$ factorizes over coordinates $i = 1, \dots, d$:
+\begin{equation}
+I_W(\hat{Q}, \hat{m}) = \prod_{i=1}^d \int \left(\prod_{A=1}^{2n}\mathrm{d}w_{A,i}\right) \exp\!\left(-\frac{1}{2}w_i^\top M w_i + b_i^\top w_i\right)
+= \left(\frac{(2\pi)^{2n}}{\det M}\right)^{d/2} \exp\!\left(\frac{1}{2}\sum_{i=1}^d b_i^\top M^{-1} b_i\right),
+\end{equation}
+where $(b_i)_A = \sum_{k=1}^2 \hat{m}_{Ak} w_{k,i}^\star$. By teacher orthonormality ($\sum_{i=1}^d w_{k,i}^\star w_{k',i}^\star = d\,\delta_{kk'}$), the sum over $i$ gives $\frac{d}{2}\operatorname{Tr}(\hat{m}^\top M^{-1}\hat{m})$. The full entropic potential is therefore
+\begin{equation}
+\Psi_S(Q, M, m, \hat{m}) = -\frac{\beta_{\mathrm{th}}\rho}{2}\operatorname{Tr}(Q) + \frac{1}{2}\operatorname{Tr}(MQ) - \operatorname{Tr}(\hat{m}^\top m) - \frac{1}{2}\ln\det M + \frac{1}{2}\operatorname{Tr}(\hat{m}^\top M^{-1}\hat{m}) + n\ln(2\pi).
+\end{equation}
+Since $\Psi_E(Q, m)$ does not depend on $\hat{m}$ or $M$, their saddle-point conditions solve immediately:
+\begin{equation}
+\frac{\partial \Psi_S}{\partial \hat{m}} = 0 \implies \hat{m} = M m,
+\qquad
+\frac{\partial \Psi_S}{\partial M} = 0 \implies M = (Q - m m^\top)^{-1}.
+\end{equation}
+Substituting back leaves
+\begin{equation}
+\Psi_S(Q, m) = -\frac{\beta_{\mathrm{th}}\rho}{2}\operatorname{Tr}(Q) + \frac{1}{2}\ln\det(Q - m m^\top) + n\left(1 + \ln(2\pi)\right).
+\end{equation}
+
+\subsection{The $n \to 0$ Limit in the RS Ansatz}
+\label{app:rs_n0}
+
+Under the RS ansatz, the $2n \times 2n$ block matrix $G = Q - m m^\top$ has $n$ diagonal blocks $C - m m^\top$ and $n(n-1)$ off-diagonal blocks $q - m m^\top$. Decomposing $\mathbb{R}^{2n}$ into the replica-uniform subspace (dimension $2$, where $G$ acts as $(C - q) + n(q - m m^\top)$) and its orthogonal complement (dimension $2(n-1)$, where $G$ acts as $C - q$), its determinant factorizes as
+\begin{equation}
+\det(Q - m m^\top) = \det(C - q)^{n-1}\,\det\!\left((C - q) + n(q - m m^\top)\right).
+\end{equation}
+Using $\ln\det(I_2 + nA) = n\operatorname{Tr}(A) + O(n^2)$ and $\operatorname{Tr}(Q) = n\operatorname{Tr}(C)$ gives the $n \to 0$ limit:
+\begin{equation}
+\psi_S(C, q, m) \equiv \lim_{n \to 0}\frac{1}{n}\Psi_S = -\frac{\beta_{\mathrm{th}}\rho}{2}\operatorname{Tr}(C) + \frac{1}{2}\ln\det(C - q) + \frac{1}{2}\operatorname{Tr}\!\left((C - q)^{-1}(q - m m^\top)\right) + 1 + \ln(2\pi).
+\end{equation}
+
+For the energetic potential $\Psi_E$, RS local fields admit the representation $\lambda_\ell^a = \omega_\ell + (C - q)^{1/2}u_\ell^a$ with $\omega_\ell \equiv m\lambda_\ell^\star + (q - m m^\top)^{1/2}\xi_\ell$ and $\lambda_\ell^\star, \xi_\ell, u_\ell^a \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, I_2)$. Conditionally on $(\lambda^\star, \xi, v)$, the $n$ replicas $u^1, \dots, u^n$ are independent:
+\begin{equation}
+\Psi_E = \ln \mathbb{E}_{\lambda^\star, \xi, v}\!\left[\mathcal{Z}_{\mathrm{eff}}(\omega, \lambda^\star, v)^n\right],
+\qquad
+\mathcal{Z}_{\mathrm{eff}}(\omega, \lambda^\star, v) \equiv \mathbb{E}_u\!\left[\exp\!\left(-\frac{\beta_{\mathrm{th}}}{2}\Delta\!\left(\omega + (C - q)^{1/2}u,\, \lambda^\star, v\right)^2\right)\right].
+\end{equation}
+Expanding $\mathcal{Z}_{\mathrm{eff}}^n = 1 + n\ln\mathcal{Z}_{\mathrm{eff}} + O(n^2)$ yields
+\begin{equation}
+\psi_E(C, q, m) \equiv \lim_{n \to 0}\frac{1}{n}\Psi_E = \mathbb{E}_{\lambda^\star, \xi, v}\!\left[\ln \mathcal{Z}_{\mathrm{eff}}(\omega, \lambda^\star, v)\right].
+\end{equation}
+
+\subsection{ERM Limit ($\beta_{\mathrm{th}} \to \infty$) and Saddle-Point Equations}
+\label{app:erm_limit}
+
+Setting $C - q = \beta_{\mathrm{th}}^{-1} V$ and $S \equiv q - m m^\top$, dividing $\psi_S$ by $\beta_{\mathrm{th}}$ as $\beta_{\mathrm{th}} \to \infty$ drops $\ln\beta_{\mathrm{th}}$ and constants, leaving
+\begin{equation}
+\lim_{\beta_{\mathrm{th}} \to \infty}\frac{1}{\beta_{\mathrm{th}}}\psi_S = -\frac{\rho}{2}\operatorname{Tr}(S + m m^\top) + \frac{1}{2}\operatorname{Tr}(V^{-1} S).
+\end{equation}
+In $\mathcal{Z}_{\mathrm{eff}}$, changing variables to $\tilde{\lambda}_\ell = \omega_\ell + \beta_{\mathrm{th}}^{-1/2}V^{1/2}u_\ell$ yields
+\begin{equation}
+\mathcal{Z}_{\mathrm{eff}} = \left(\frac{\beta_{\mathrm{th}}}{2\pi\sqrt{\det V}}\right)^L \int \left(\prod_{\ell=1}^L \mathrm{d}^2\tilde{\lambda}_\ell\right) \exp\!\left(-\beta_{\mathrm{th}}\left[\frac{1}{2}\Delta(\tilde{\lambda}, \lambda^\star, v)^2 + \frac{1}{2}\sum_{\ell=1}^L (\tilde{\lambda}_\ell - \omega_\ell)^\top V^{-1}(\tilde{\lambda}_\ell - \omega_\ell)\right]\right).
+\end{equation}
+By Laplace's method, $\lim_{\beta_{\mathrm{th}}\to\infty}\frac{1}{\beta_{\mathrm{th}}}\ln\mathcal{Z}_{\mathrm{eff}} = -\mathcal{M}_V(\omega, \lambda^\star, v)$, giving the free energy $f_{\mathrm{ERM}} = -\lim_{\beta_{\mathrm{th}}\to\infty}\frac{1}{\beta_{\mathrm{th}}}(\psi_S + \alpha\psi_E)$ of~\eqref{eq:f_erm}.
+
+\paragraph{Saddle-point equations.}
+By the envelope theorem, implicit derivatives of $\tilde{\lambda}_{\mathrm{prox}}$ vanish when differentiating $\mathcal{M}_V$:
+\begin{equation}
+\frac{\partial \mathcal{M}_V}{\partial (V^{-1})} = \frac{1}{2}\sum_{\ell=1}^L (\tilde{\lambda}_{\mathrm{prox},\ell} - \omega_\ell)(\tilde{\lambda}_{\mathrm{prox},\ell} - \omega_\ell)^\top = \frac{1}{2} V \left(\sum_{\ell=1}^L r_\ell r_\ell^\top\right) V,
+\qquad
+\nabla_{\omega_\ell}\mathcal{M}_V = -r_\ell.
+\end{equation}
+Stationarity of~\eqref{eq:f_erm} then gives directly:
+\begin{itemize}
+\item $\frac{\partial f_{\mathrm{ERM}}}{\partial(V^{-1})} = -\frac{1}{2}S + \frac{\alpha}{2}V\mathbb{E}[\sum_\ell r_\ell r_\ell^\top]V = 0$, the first equation in~\eqref{eq:rs_sp}.
+\item $\frac{\partial f_{\mathrm{ERM}}}{\partial m} = \rho m - \alpha\,\mathbb{E}[\sum_\ell r_\ell (\lambda_\ell^\star)^\top] = 0$, the second equation in~\eqref{eq:rs_sp}.
+\item Applying Price's theorem to the Gaussian component $z_\ell = S^{1/2}\xi_\ell \sim \mathcal{N}(0, S)$ ($\frac{\partial}{\partial S}\mathbb{E}[\mathcal{M}_V] = \frac{1}{2}\mathbb{E}[\sum_\ell \nabla_{z_\ell}^2 \mathcal{M}_V] = -\frac{1}{2}\mathbb{E}[\sum_\ell \frac{\partial r_\ell}{\partial \omega_\ell}]$), $\frac{\partial f_{\mathrm{ERM}}}{\partial S} = 0$ yields the third equation in~\eqref{eq:rs_sp}. When $S$ is invertible, Gaussian integration by parts (Stein's lemma) gives the equivalent form $-\mathbb{E}[\frac{\partial r_\ell}{\partial \omega_\ell}] = -\mathbb{E}[r_\ell \xi_\ell^\top]S^{-1/2}$.
+\end{itemize}
+
+% ==============================================================================
+\section{Linear Stability Around the Symmetric Branch}
+\label{app:rs_stab}
+% ==============================================================================
+
+\subsection{Quadratic Expansion of the Loss and Hessian Matrix $H_-$}
+
+In the $(+, -)$ eigenbasis, $\tilde{\lambda}_{1,\ell} = \bar{\lambda}_\ell + \delta_\ell$ and $\tilde{\lambda}_{2,\ell} = \bar{\lambda}_\ell - \delta_\ell$, with $\bar{\lambda}_\ell \equiv \tilde{\lambda}_{+,\ell}/\sqrt{2}$ and $\delta_\ell \equiv \tilde{\lambda}_{-,\ell}/\sqrt{2}$. Setting $\bar{A} \equiv \operatorname{softmax}(\beta\bar{\lambda})$, $\bar{z} \equiv \langle v \rangle_{\bar{A}}$, and $\bar{\Delta} \equiv 2\bar{z} - y$, the map $\delta \mapsto \langle v \rangle_{\operatorname{softmax}(\beta(\bar{\lambda}+\delta))}$ is the derivative of a cumulant generating function, so its first two directional derivatives at $\delta = 0$ are
+\begin{equation}
+D_\delta \langle v \rangle_{\bar{A}} = \beta\,\operatorname{Cov}_{\bar{A}}(v, \delta),
+\qquad
+D_\delta^2 \langle v \rangle_{\bar{A}} = \beta^2\,\operatorname{Cov}_{\bar{A}}\!\left(v,\, (\delta - \langle\delta\rangle_{\bar{A}})^2\right).
+\end{equation}
+In $z_1(\bar{\lambda}+\delta) + z_2(\bar{\lambda}-\delta)$, odd orders cancel while second-order terms add:
+\begin{equation}
+\Delta(\tilde{\lambda}_+, \tilde{\lambda}_-) = \bar{\Delta} + \beta^2\,\operatorname{Cov}_{\bar{A}}\!\left(v,\, (\delta - \langle\delta\rangle_{\bar{A}})^2\right) + O(\delta^4)
+= \bar{\Delta} + \frac{\beta^2}{2}\,\operatorname{Cov}_{\bar{A}}\!\left(v,\, (\tilde{\lambda}_- - \langle\tilde{\lambda}_-\rangle_{\bar{A}})^2\right) + O(\tilde{\lambda}_-^4).
+\end{equation}
+Squaring gives $\frac{1}{2}\Delta^2 = \frac{1}{2}\bar{\Delta}^2 + \frac{1}{2}\tilde{\lambda}_-^\top H_- \tilde{\lambda}_- + O(\tilde{\lambda}_-^4)$, where the Hessian $H_- \in \mathbb{R}^{L \times L}$ is defined by
+\begin{equation}
+\tilde{\lambda}_-^\top H_- \tilde{\lambda}_- \equiv \beta^2\,\bar{\Delta}\sum_{\ell=1}^L \bar{A}_\ell (v_\ell - \bar{z})\left(\tilde{\lambda}_{-,\ell} - \langle\tilde{\lambda}_-\rangle_{\bar{A}}\right)^2.
+\end{equation}
+
+\subsection{Moreau Envelope Solution and Connection to $\gamma$}
+
+Near $\omega_- = 0$, the antisymmetric Moreau minimization reduces to $\min_{\tilde{\lambda}_-}\left\{\frac{1}{2}\tilde{\lambda}_-^\top H_- \tilde{\lambda}_- + \frac{1}{2V_-}\|\tilde{\lambda}_- - \omega_-\|^2\right\}$, solved by $\tilde{\lambda}_{-,\mathrm{prox}} = (I_L + V_- H_-)^{-1}\omega_-$. The cavity residual is therefore
+\begin{equation}
+r_- = V_-^{-1}(\tilde{\lambda}_{-,\mathrm{prox}} - \omega_-) = -K_- \omega_-,
+\qquad
+K_- \equiv H_-(I_L + V_- H_-)^{-1}.
+\end{equation}
+Substituting $\omega_- = m_- \lambda_-^\star + \sqrt{S_-}\,\xi_-$ into the $(-)$ projection of~\eqref{eq:rs_sp} and using independence of $\xi_- \sim \mathcal{N}(0, I_L)$ from $(K_-, \lambda_-^\star)$ gives
+\begin{align}
+V_-^{-1} &= \rho + \alpha\,\mathbb{E}\!\left[\operatorname{Tr}(K_-)\right], \\
+\rho\, m_- &= \alpha\, m_-\,\mathbb{E}\!\left[(\lambda_-^\star)^\top (-K_-)\lambda_-^\star\right], \\
+S_- &= \alpha V_-^2 \left(\mathbb{E}\!\left[(\lambda_-^\star)^\top K_-^2 \lambda_-^\star\right] m_-^2 + \mathbb{E}\!\left[\operatorname{Tr}(K_-^2)\right] S_-\right),
+\end{align}
+proving~\eqref{eq:gamma_eff} and~\eqref{eq:S_minus_stab}.
+
+Finally, as $V_- \to 0$, $K_- \to H_-$ and $\tilde{\lambda}_{+,\mathrm{prox}} \to \omega_+$. Since $\lambda_-^\star = (\lambda_1^\star - \lambda_2^\star)/\sqrt{2} = \Delta\lambda^\star / \sqrt{2}$, averaging over $v$ via Wick's theorem (Appendix~\ref{app:wick}, $\mathbb{E}_v[\bar{\Delta}(v_\ell - \bar{z})] = \delta\bar{A}_\ell - \langle\delta\bar{A}\rangle_{\bar{A}}$) gives
+\begin{equation}
+\lim_{V_- \to 0}\gamma_{\mathrm{eff}} = \mathbb{E}_{X,v}\!\left[(\lambda_-^\star)^\top (-H_-)\lambda_-^\star\right]
+= -\frac{\beta^2}{2}\,\mathbb{E}_X\!\left[\operatorname{Cov}_{\bar{A}}\!\left(\delta\bar{A},\, (\Delta\lambda^\star - \langle\Delta\lambda^\star\rangle_{\bar{A}})^2\right)\right] = \gamma,
+\end{equation}
+recovering the online Lyapunov exponent~\eqref{eq:lyapunov} of Section~1 identically.
+
+% ==============================================================================
+\section{DMFT Derivation: MSRJD Formalism and Saddle Point}
+\label{app:dmft}
+% ==============================================================================
+
+\subsection{MSRJD Construction and Proof of $\mathcal{J}[w] = 1$ in It\^o Convention}
+\label{app:msrjd_setup}
+
+Consider the Euler--Maruyama (It\^o) time discretization of~\eqref{eq:micro_langevin} on $t_n = n\,\Delta t$ ($n = 0, \dots, K-1$):
+\begin{equation}
+E_h^{(n)} \equiv w_h(t_{n+1}) - w_h(t_n) - \Delta t\left[-\rho\, w_h(t_n) - \frac{1}{\sqrt{d}}\sum_{\mu=1}^N \sum_{\ell=1}^L g_{h,\ell}^\mu(t_n)\, x_\ell^\mu + h_h^{\mathrm{ext}}(t_n)\right] - \Delta \eta_h^{(n)} = 0,
+\end{equation}
+with noise increments $\Delta \eta_h^{(n)} \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, 2T\Delta t\, I_d)$. At fixed $W(0)$, $\mathcal{D}$, and $\{\Delta \eta^{(n)}\}$, the Jacobian of the map $\{w(t_1), \dots, w(t_K)\} \mapsto \{E^{(0)}, \dots, E^{(K-1)}\}$ has blocks
+\begin{equation}
+J_{n,m} \equiv \frac{\partial E^{(n)}}{\partial w(t_{m+1})} =
+\begin{cases}
+0 & \text{if } m > n, \\
+I_{2d} & \text{if } m = n, \\
+-\,I_{2d} + O(\Delta t) & \text{if } m = n - 1, \\
+0 & \text{if } m < n - 1.
+\end{cases}
+\end{equation}
+Being block lower triangular with identity diagonal blocks $I_{2d}$, its determinant is $\mathcal{J}[w] = \det(J) = 1$, independent of $w$ and $\mathcal{D}$.
+
+Inserting $\delta(E_h^{(n)}) = \int \frac{\mathrm{d}\hat{w}_h(t_n)}{(2\pi)^d} \exp\!\big(-i\hat{w}_h(t_n)^\top E_h^{(n)}\big)$ and integrating out the white noise,
+\begin{equation}
+\mathbb{E}_{\Delta \eta^{(n)}}\!\left[\exp\!\left(i\hat{w}_h(t_n)^\top \Delta \eta_h^{(n)}\right)\right] = \exp\!\left(T\,\Delta t\,(i\hat{w}_h(t_n))^2\right),
+\end{equation}
+yields~\eqref{eq:Z_dyn} as $\Delta t \to 0$. Because $\prod_n \delta(E^{(n)})$ integrates to $1$ over the unique trajectory for any realization of $\mathcal{D}$, $\eta$, $W(0)$, and $h^{\mathrm{ext}}$, we have $Z_{\mathrm{dyn}}(\mathcal{D}) = 1$ identically. Furthermore, in discrete time $h^{\mathrm{ext}}(t_n)$ enters only $E^{(n)}$ and hence affects $w(t_m)$ solely for $m \ge n+1$, fixing the causal convention $R_{hh'}(t, s) = 0$ for $s \ge t$.
+
+\subsection{Disorder Average and Hubbard--Stratonovich Decoupling}
+\label{app:msrjd_avg}
+
+At $h^{\mathrm{ext}} = 0$, i.i.d.\ factorization over the $N = \alpha d$ samples gives
+\begin{equation}
+1 = \mathbb{E}_{\mathcal{D}}\!\left[Z_{\mathrm{dyn}}(\mathcal{D})\right] = \int \mathrm{D}w\,\mathrm{D}\hat{w}\; P_0(W(0))\; e^{\mathcal{S}_0[w, \hat{w}]}\;\big(\mathcal{Z}_{\mathrm{samp}}[w, \hat{w}]\big)^{\alpha d},
+\end{equation}
+with the single-sample factor
+\begin{equation}
+\mathcal{Z}_{\mathrm{samp}}[w, \hat{w}] \equiv \mathbb{E}_{X, v}\!\left[\exp\!\left(-\sum_{\ell=1}^L \int_0^{\mathcal{T}}\mathrm{d}t \sum_{h=1}^2 (i\hat{\lambda}_{h,\ell}(t))\, g_{h,\ell}\big(\lambda_\ell(t), \lambda_\ell^\star, v\big)\right)\right].
+\end{equation}
+
+\paragraph{Gaussian integration over keys $x_\ell$.}
+Isolating the nonlinear dependence on $x_\ell$ via Fourier Dirac deltas for $\lambda_{h,\ell}(t)$ and $\lambda_{k,\ell}^\star$ with conjugates $\nu_{h,\ell}(t)$ and $\nu_{k,\ell}^\star$,
+\begin{equation}
+1 = \int \mathrm{D}\lambda_\ell\,\mathrm{D}\nu_\ell\,\mathrm{d}\lambda_\ell^\star\,\mathrm{d}\nu_\ell^\star \; \exp\!\left(-\int_0^{\mathcal{T}}\mathrm{d}t \sum_{h=1}^2 i\nu_{h,\ell}(t)\left[\lambda_{h,\ell}(t) - \frac{1}{\sqrt{d}}w_h(t)^\top x_\ell\right] - \sum_{k=1}^2 i\nu_{k,\ell}^\star\left[\lambda_{k,\ell}^\star - \frac{1}{\sqrt{d}}(w_k^\star)^\top x_\ell\right]\right),
+\end{equation}
+makes the exponent linear in each key $x_\ell$: $\sum_{\ell=1}^L a_\ell^\top x_\ell$, where
+\begin{equation}
+a_\ell \equiv \frac{1}{\sqrt{d}}\left[\int_0^{\mathcal{T}}\mathrm{d}t \sum_{h=1}^2 \Big(i\nu_{h,\ell}(t)\, w_h(t) - g_{h,\ell}(t)\,(i\hat{w}_h(t))\Big) + \sum_{k=1}^2 i\nu_{k,\ell}^\star\, w_k^\star\right].
+\end{equation}
+Averaging over $x_\ell \sim \mathcal{N}(0, I_d)$ yields $\exp(\frac{1}{2}a_\ell^\top a_\ell)$, which depends on microscopic weights only through the five bilocal order parameters $\Theta \equiv (C, R, B, m, \tilde{m})$:
+\begin{equation}
+C_{hh'}(t,s) = \frac{1}{d}w_h(t)^\top w_{h'}(s), \quad
+R_{hh'}(t,s) = \frac{1}{d}w_h(t)^\top (i\hat{w}_{h'}(s)), \quad
+B_{hh'}(t,s) = \frac{1}{d}(i\hat{w}_h(t))^\top (i\hat{w}_{h'}(s)),
+\end{equation}
+\begin{equation}
+m_{hk}(t) = \frac{1}{d}w_h(t)^\top w_k^\star, \qquad
+\tilde{m}_{hk}(t) = \frac{1}{d}(i\hat{w}_h(t))^\top w_k^\star.
+\end{equation}
+Explicitly, for each token $\ell$,
+\begin{align}
+\frac{1}{2}a_\ell^\top a_\ell &= \frac{1}{2}\sum_{h,h'=1}^2 \int_0^{\mathcal{T}}\mathrm{d}t\,\mathrm{d}s \Big[(i\nu_{h,\ell}(t))\, C_{hh'}(t,s)\, (i\nu_{h',\ell}(s)) - 2\,(i\nu_{h,\ell}(t))\, R_{hh'}(t,s)\, g_{h',\ell}(s) + g_{h,\ell}(t)\, B_{hh'}(t,s)\, g_{h',\ell}(s)\Big] \nonumber \\
+&\quad + \sum_{h,k=1}^2 \int_0^{\mathcal{T}}\mathrm{d}t \Big[(i\nu_{h,\ell}(t))\, m_{hk}(t)\, (i\nu_{k,\ell}^\star) - g_{h,\ell}(t)\, \tilde{m}_{hk}(t)\, (i\nu_{k,\ell}^\star)\Big] + \frac{1}{2}\sum_{k=1}^2 (i\nu_{k,\ell}^\star)^2,
+\label{eq:a_sq}
+\end{align}
+defining the $d$-independent sample potential $\Psi_{\mathrm{samp}}[\Theta] \equiv \ln \mathcal{Z}_{\mathrm{samp}}[\Theta]$.
+
+\paragraph{Hubbard--Stratonovich decoupling of coordinates.}
+Enforcing $\Theta$ via conjugate fields $\hat{\Theta} \equiv (\hat{C}, \hat{B}, M, \hat{m}, \mu)$,
+\begin{align}
+\mathcal{S}_{\mathrm{HS}} &= -\frac{d}{2}\operatorname{Tr}\!\big(\hat{C}(C - \tfrac{1}{d}w w^\top)\big) - \frac{d}{2}\operatorname{Tr}\!\big(\hat{B}(B - \tfrac{1}{d}(i\hat{w})(i\hat{w})^\top)\big) - d\operatorname{Tr}\!\big(M(R^\top - \tfrac{1}{d}(i\hat{w})w^\top)\big) \nonumber \\
+&\quad - d\operatorname{Tr}\!\big(\hat{m}^\top(m - \tfrac{1}{d}w (w^\star)^\top)\big) - d\operatorname{Tr}\!\big(\mu^\top(\tilde{m} - \tfrac{1}{d}(i\hat{w})(w^\star)^\top)\big),
+\end{align}
+factorizes the integral over $(w, \hat{w})$ under a factorized initial distribution $P_0(W(0)) = \prod_{j=1}^d p_0(w_j(0))$ into $\prod_{j=1}^d \mathcal{Z}_{\mathrm{coord}}(w_j^\star)$, where $\mathcal{Z}_{\mathrm{coord}}(w^\star) = \int \mathrm{D}w\,\mathrm{D}\hat{w}\, p_0(w(0))\, e^{\mathcal{S}_{\mathrm{coord}}[w, \hat{w}; w^\star]}$ has the quadratic single-coordinate action
+\begin{align}
+\mathcal{S}_{\mathrm{coord}}[w, \hat{w}; w^\star] &= \int_0^{\mathcal{T}}\mathrm{d}t \sum_{h=1}^2 \left[-i\hat{w}_h(t)\big(\partial_t w_h(t) + \rho w_h(t)\big) + T\,(i\hat{w}_h(t))^2\right] \nonumber \\
+&\quad + \frac{1}{2}\sum_{h,h'=1}^2 \int_0^{\mathcal{T}}\mathrm{d}t\,\mathrm{d}s \Big[\hat{C}_{hh'}(t,s)\, w_h(t) w_{h'}(s) + \hat{B}_{hh'}(t,s)\, (i\hat{w}_h(t))(i\hat{w}_{h'}(s)) + 2\, M_{hh'}(t,s)\, (i\hat{w}_h(t)) w_{h'}(s)\Big] \nonumber \\
+&\quad + \sum_{h,k=1}^2 \int_0^{\mathcal{T}}\mathrm{d}t \Big[\hat{m}_{hk}(t)\, w_h(t) w_k^\star + \mu_{hk}(t)\, (i\hat{w}_h(t)) w_k^\star\Big].
+\label{eq:S_coord}
+\end{align}
+By the law of large numbers over teacher components, $\frac{1}{d}\sum_{j=1}^d \ln \mathcal{Z}_{\mathrm{coord}}(w_j^\star) \to \Psi_{\mathrm{coord}}[\hat{\Theta}] \equiv \mathbb{E}_{w^\star \sim \mathcal{N}(0, I_2)}[\ln \mathcal{Z}_{\mathrm{coord}}(w^\star)]$, establishing~\eqref{eq:S_eff}.
+
+\subsection{Saddle-Point Equations and Closure of the Effective Processes}
+\label{app:msrjd_sp}
+
+Setting $\frac{\delta \mathcal{S}_{\mathrm{eff}}}{\delta \hat{\Theta}} = 0$ identifies the order parameters with averages under $\mathcal{S}_{\mathrm{coord}}$:
+\begin{equation}
+C_{hh'}(t,s) = \langle w_h(t) w_{h'}(s) \rangle_{\mathrm{coord}}, \qquad
+R_{hh'}(t,s) = \langle w_h(t)(i\hat{w}_{h'}(s)) \rangle_{\mathrm{coord}}, \qquad
+B_{hh'}(t,s) = \langle (i\hat{w}_h(t))(i\hat{w}_{h'}(s)) \rangle_{\mathrm{coord}},
+\end{equation}
+\begin{equation}
+m_{hk}(t) = \langle w_h(t) w_k^\star \rangle_{\mathrm{coord}}, \qquad
+\tilde{m}_{hk}(t) = \langle (i\hat{w}_h(t)) w_k^\star \rangle_{\mathrm{coord}}.
+\end{equation}
+Conversely, $\frac{\delta \mathcal{S}_{\mathrm{eff}}}{\delta \Theta} = 0$ expresses the conjugate kernels as sample-measure averages from~\eqref{eq:a_sq}:
+\begin{align}
+\hat{C}_{hh'}(t,s) &= \alpha\sum_{\ell=1}^L \langle (i\nu_{h,\ell}(t))(i\nu_{h',\ell}(s)) \rangle_{\mathrm{samp}}, &
+\hat{B}_{hh'}(t,s) &= \alpha\sum_{\ell=1}^L \langle g_{h,\ell}(t)\, g_{h',\ell}(s) \rangle_{\mathrm{samp}}, \\
+M_{hh'}(t,s) &= -\alpha\sum_{\ell=1}^L \langle g_{h,\ell}(t)\,(i\nu_{h',\ell}(s)) \rangle_{\mathrm{samp}}, &
+\hat{m}_{hk}(t) &= \alpha\sum_{\ell=1}^L \langle (i\nu_{h,\ell}(t))(i\nu_{k,\ell}^\star) \rangle_{\mathrm{samp}}, \\
+\mu_{hk}(t) &= -\alpha\sum_{\ell=1}^L \langle g_{h,\ell}(t)\,(i\nu_{k,\ell}^\star) \rangle_{\mathrm{samp}}.
+\end{align}
+
+\paragraph{Causal simplification and Volterra equation.}
+Causality enforces $B = 0$, $\tilde{m} = 0$, and $R(t,s) = 0$ for $s \ge t$. Substituting $B = 0$ and $\tilde{m} = 0$ into~\eqref{eq:a_sq}, the quadratic form in $(i\nu_\ell, i\nu_\ell^\star)$ rewrites as an expectation over centered Gaussian fields $(\omega_\ell(t), \tilde{\lambda}_\ell^\star)$ with covariance~\eqref{eq:cavity_cov}:
+\begin{equation}
+\exp\!\left(\frac{1}{2}\sum_{h,h'}\int \mathrm{d}t\,\mathrm{d}s\,(i\nu_{h,\ell}(t))C_{hh'}(t,s)(i\nu_{h',\ell}(s)) + \sum_{h,k}\int \mathrm{d}t\,(i\nu_{h,\ell}(t))m_{hk}(t)(i\nu_{k,\ell}^\star) + \frac{1}{2}\sum_k (i\nu_{k,\ell}^\star)^2\right)
+= \mathbb{E}_{\omega_\ell, \tilde{\lambda}_\ell^\star}\!\left[e^{\int \mathrm{d}t \sum_h i\nu_{h,\ell}(t)\omega_{h,\ell}(t) + \sum_k i\nu_{k,\ell}^\star \tilde{\lambda}_{k,\ell}^\star}\right].
+\end{equation}
+Integrating out $\nu_{k,\ell}^\star$ and $\nu_{h,\ell}(t)$ imposes $\lambda_{k,\ell}^\star = \tilde{\lambda}_{k,\ell}^\star$ and the Volterra equation~\eqref{eq:volterra}. Because $R(t,s)$ is strictly causal ($s < t$), this equation has a unique solution with unit triangular Jacobian, so $\mathcal{Z}_{\mathrm{samp}} = 1$ identically under arbitrary shifts $\omega_\ell \to \omega_\ell + \zeta_\ell$ and $\lambda_\ell^\star \to \lambda_\ell^\star + \zeta_\ell^\star$. Differentiating with respect to these shifts immediately yields
+\begin{equation}
+\hat{C}_{hh'}(t,s) = 0, \qquad \hat{m}_{hk}(t) = 0, \qquad
+M_{hh'}(t,s) = -\alpha\sum_{\ell=1}^L \mathbb{E}\!\left[\frac{\delta g_{h,\ell}(t)}{\delta \omega_{h',\ell}(s)}\right], \qquad
+\mu_{hk}(t) = -\alpha\sum_{\ell=1}^L \mathbb{E}\!\left[\left.\frac{\partial g_{h,\ell}(t)}{\partial \lambda_{k,\ell}^\star}\right|_\omega\right],
+\end{equation}
+with $M_{hh'}(t,s) = 0$ for $s > t$ by causality of~\eqref{eq:volterra}.
+
+\paragraph{Effective Langevin equation and linear closure.}
+Inserting $\hat{C} = 0$ and $\hat{m} = 0$ into~\eqref{eq:S_coord} yields the MSRJD action of the non-Markovian Langevin equation~\eqref{eq:eff_langevin}, where $\frac{1}{2}\int (i\hat{w})^\top \hat{B} (i\hat{w})$ corresponds to colored Gaussian noise $\xi_h(t)$ with covariance $\hat{B}_{hh'}(t,s)$. Since~\eqref{eq:eff_langevin} is linear in $w_h(t)$, Eqs.~\eqref{eq:dmft_R} and~\eqref{eq:dmft_m} follow directly, while~\eqref{eq:dmft_C} follows by multiplying~\eqref{eq:eff_langevin} by $w_{h'}(s)$ and applying Novikov's theorem:
+\begin{equation}
+\mathbb{E}\!\left[\xi_h(t)\, w_{h'}(s)\right] = \sum_{a=1}^2 \int_0^{\mathcal{T}}\mathrm{d}u\, \hat{B}_{ha}(t, u)\, \mathbb{E}\!\left[\frac{\delta w_{h'}(s)}{\delta \xi_a(u)}\right] = \sum_{a=1}^2 \int_0^s \mathrm{d}u\, \hat{B}_{ha}(t, u)\, R_{h'a}(s, u),
+\end{equation}
+together with $\mathbb{E}[\eta_h(t)\, w_{h'}(s)] = 2T\, R_{h'h}(s, t)$.
+
+\paragraph{Decomposition of $M_{hh'}(t,s)$ and Stein identity.}
+Differentiating~\eqref{eq:volterra} with respect to $\omega_{h',\ell}(s)$ ($s \le t$) gives
+\begin{equation}
+\frac{\delta \lambda_{a,\ell}(t)}{\delta \omega_{h',\ell}(s)} = \delta_{ah'}\,\delta(t-s) - \sum_{b,c=1}^2 \int_s^t \mathrm{d}u\, R_{ab}(t, u)\,\frac{\partial g_{b,\ell}(u)}{\partial \lambda_{c,\ell}(u)}\,\frac{\delta \lambda_{c,\ell}(u)}{\delta \omega_{h',\ell}(s)},
+\end{equation}
+which isolates the instantaneous friction $-\Gamma_{hh'}(t)\,\delta(t-s)$ and retarded memory $M_{hh'}^{\mathrm{ret}}(t,s)\,\Theta(t-s)$ in~\eqref{eq:M_decomp}. Finally, writing $\omega_{h,\ell}(t) = \sum_{k=1}^2 m_{hk}(t)\,\lambda_{k,\ell}^\star + \tilde{\omega}_{h,\ell}(t)$ with $\tilde{\omega}$ independent of $\lambda^\star$, Stein's lemma with respect to $\lambda_{k,\ell}^\star \sim \mathcal{N}(0, 1)$ gives
+\begin{equation}
+\mathbb{E}\!\left[g_{h,\ell}(t)\,\lambda_{k,\ell}^\star\right] = \mathbb{E}\!\left[\left.\frac{\partial g_{h,\ell}(t)}{\partial \lambda_{k,\ell}^\star}\right|_\omega\right] + \sum_{a=1}^2 \int_0^t \mathrm{d}s\, \mathbb{E}\!\left[\frac{\delta g_{h,\ell}(t)}{\delta \omega_{a,\ell}(s)}\right] m_{ak}(s).
+\end{equation}
+Multiplying by $-\alpha$ and summing over $\ell$ yields $\mu_{hk}(t) + \sum_a \int_0^t M_{ha}(t,s)\,m_{ak}(s)\,\mathrm{d}s = -\alpha\sum_\ell \mathbb{E}[g_{h,\ell}(t)\,\lambda_{k,\ell}^\star]$, simplifying~\eqref{eq:dmft_m} into~\eqref{eq:dmft_m_compact}.
+
+% ==============================================================================
+\section{DMFT Consistency Checks: Online and Static Limits}
+\label{app:dmft_checks}
+% ==============================================================================
+
+\subsection{Reduction to the Online ODEs of Section~1 ($\alpha \to \infty$)}
+
+Under gradient flow ($T = 0$) at fixed $\rho = O(1)$, introduce rescaled times $\tau \equiv \alpha t$ and $\sigma \equiv \alpha s$ ($\partial_t = \alpha\partial_\tau$, $\mathrm{d}s = \mathrm{d}\sigma/\alpha$). Since $R(s^+, s) = I_2$, $\tilde{R}(\tau, \sigma) \equiv R(t, s) = O(1)$, so~\eqref{eq:volterra} becomes
+\begin{equation}
+\lambda_{h,\ell}(\tau) = \omega_{h,\ell}(\tau) - \frac{1}{\alpha}\sum_{h'=1}^2 \int_0^\tau \mathrm{d}\sigma\,\tilde{R}_{hh'}(\tau, \sigma)\, g_{h',\ell}(\sigma) = \omega_{h,\ell}(\tau) + O(\alpha^{-1}).
+\end{equation}
+Similarly, $\hat{B}(t,s) = O(\alpha)$ and $M^{\mathrm{ret}}(t,s) = O(\alpha)$ integrate over $t = \tau/\alpha$ to $O(1)$ in~\eqref{eq:dmft_C}, vanishing as $O(\alpha^{-1})$ after dividing by $\alpha$. Only $\mu(\tau) = O(\alpha)$ and the instantaneous friction $-\Gamma(\tau)\,\delta(t-s)$ ($\Gamma = O(\alpha)$) survive:
+\begin{align}
+\frac{\mathrm{d} m_{hk}}{\mathrm{d}\tau} &= -\sum_{\ell=1}^L \mathbb{E}\!\left[g_{h,\ell}(\omega(\tau), \lambda^\star, v)\,\lambda_{k,\ell}^\star\right] + O(\alpha^{-1}), \\
+\frac{\partial C_{hh'}(\tau, \sigma)}{\partial \tau} &= \frac{1}{\alpha}\sum_{k=1}^2 \mu_{hk}(\tau)\, m_{h'k}(\sigma) - \frac{1}{\alpha}\sum_{a=1}^2 \Gamma_{ha}(\tau)\, C_{ah'}(\tau, \sigma) + O(\alpha^{-1}).
+\end{align}
+Since $\lambda(\tau) = \omega(\tau)$, Stein's lemma applied to the Gaussian vector $(\omega_\ell(\tau), \omega_\ell(\sigma), \lambda_\ell^\star)$ yields
+\begin{equation}
+-\sum_{\ell=1}^L \mathbb{E}\!\left[g_{h,\ell}(\tau)\,\omega_{h',\ell}(\sigma)\right] = -\frac{1}{\alpha}\sum_{a=1}^2 \Gamma_{ha}(\tau)\, C_{ah'}(\tau, \sigma) + \frac{1}{\alpha}\sum_{k=1}^2 \mu_{hk}(\tau)\, m_{h'k}(\sigma).
+\end{equation}
+Evaluating at equal times $\sigma = \tau$ ($\frac{\mathrm{d}}{\mathrm{d}\tau}C_{hh'}(\tau,\tau) = \partial_1 C_{hh'}(\tau,\tau) + \partial_2 C_{hh'}(\tau,\tau)$) and integrating over $v$ via Wick's theorem (Appendix~\ref{app:wick}) recovers the gradient-flow ODEs~\eqref{eq:ode_m}--\eqref{eq:ode_C} identically.
+
+\subsection{Reduction to the Static RS Equations of Section~2 ($t, s \to \infty$ then $T \to 0$)}
+
+Assume the dynamics at temperature $T = \beta_{\mathrm{th}}^{-1} > 0$ converges to a time-translation-invariant equilibrium state ($\tau = t - s$) with $m(t) \to m$, $C(0) = C$, $\lim_{\tau\to\infty} C(\tau) = q$, obeying the fluctuation--dissipation theorem (FDT):
+\begin{equation}
+R(\tau) = -\frac{1}{T}\,\frac{\mathrm{d}C(\tau)}{\mathrm{d}\tau}\,\Theta(\tau)
+\implies
+V \equiv \int_0^\infty \mathrm{d}\tau\, R(\tau) = \frac{1}{T}\big(C(0) - C(\infty)\big) = \beta_{\mathrm{th}}(C - q).
+\end{equation}
+In the zero-temperature limit $T \to 0$ at finite $V$, temporal variance $C(0) - q = TV$ vanishes: $\omega_\ell(t)$ and $\lambda_\ell(t)$ freeze onto static variables $\omega_\ell^\infty \sim \mathcal{N}(m\lambda_\ell^\star, S)$ ($S \equiv q - mm^\top$) and $\lambda_\ell^\infty$. Eq.~\eqref{eq:volterra} then becomes
+\begin{equation}
+\lambda_\ell^\infty = \omega_\ell^\infty - \left(\int_0^\infty \mathrm{d}\tau\, R(\tau)\right) g_\ell(\lambda^\infty, \lambda^\star, v) = \omega_\ell^\infty - V\, g_\ell(\lambda^\infty, \lambda^\star, v),
+\end{equation}
+which is exactly the optimality condition of the Moreau envelope~\eqref{eq:moreau} with cavity residual $r_\ell = V^{-1}(\lambda_\ell^\infty - \omega_\ell^\infty) = -g_\ell(\lambda^\infty)$. The three RS saddle-point equations~\eqref{eq:rs_sp} follow immediately:
+\begin{enumerate}
+\item Setting $\partial_t m = 0$ in~\eqref{eq:dmft_m_compact} gives $\rho\, m = \alpha\,\mathbb{E}[\sum_\ell r_\ell (\lambda_\ell^\star)^\top]$.
+\item Integrating~\eqref{eq:dmft_R} over $\tau \in (0, \infty)$ with $R(0^+) = I_2$ and $R(\infty) = 0$ gives $-I_2 = (-\rho I_2 + M_{\mathrm{int}})V$, where $M_{\mathrm{int}} \equiv \int_0^\infty M(\tau)\,\mathrm{d}\tau = \alpha\sum_\ell \mathbb{E}[\frac{\partial r_\ell}{\partial \omega_\ell}]$, hence $V^{-1} = \rho I_2 - \alpha\,\mathbb{E}[\sum_\ell \frac{\partial r_\ell}{\partial \omega_\ell}]$.
+\item Taking $t \gg s \gg 1$ in~\eqref{eq:dmft_C} ($\partial_t C \to 0$, $R(s,t) = 0$, $C(u,s) \approx q$, $\hat{B}(t,u) \approx \hat{B}_\infty = \alpha\sum_\ell \mathbb{E}[r_\ell r_\ell^\top]$) gives
+\begin{equation}
+0 = (-\rho I_2 + M_{\mathrm{int}})\, q + \mu_\infty m^\top + \hat{B}_\infty V = -V^{-1} q + \mu_\infty m^\top + \hat{B}_\infty V.
+\end{equation}
+Using the equilibrium Stein identity $\mu_\infty = (\rho I_2 - M_{\mathrm{int}}) m = V^{-1} m$ yields $V^{-1}(q - mm^\top) = \hat{B}_\infty V$, i.e.\ $S = \alpha\, V \big(\mathbb{E}[\sum_\ell r_\ell r_\ell^\top]\big) V$.
+\end{enumerate}
+
+% ==============================================================================
+\section{Exact Discrete-Time DMFT and Softmax Jacobian}
+\label{app:dmft_disc}
+% ==============================================================================
+
+\subsection{Exact Discrete-Time DMFT System}
+
+Consider explicit-Euler gradient descent with step size $\Delta t$ on the grid $t_n = n\Delta t$ ($n = 0, \dots, K-1$):
+\begin{equation}
+w_h^{n+1} = (1 - \rho\Delta t)\,w_h^n - \frac{\Delta t}{\sqrt{d}}\sum_{\mu=1}^N \sum_{\ell=1}^L g_{h,\ell}^{\mu,n}\,x_\ell^\mu.
+\end{equation}
+Applying the MSRJD derivation of Appendix~\ref{app:dmft} directly to this discrete update in the eigenbasis $a \in \{+, -\}$ turns the order parameters into $K \times K$ matrices ($C^{(a)}$, $R^{(a)}$, $M^{(a)}$, $\hat{B}^{(a)}$) and length-$K$ vectors ($m^{(a)}$, $\mu^{(a)}$, $d^{(a)}$) satisfying the following algebraically exact relations.
+
+\paragraph{Sample sector and tangent propagation.}
+Conditionally on teacher fields $\lambda_{a,\ell}^\star \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, 1)$, the cavity fields read $\omega_{a,\ell}^n = m_a^n\lambda_{a,\ell}^\star + \tilde{\omega}_{a,\ell}^n$ with $\tilde{\omega}_{a,\ell} \sim \mathcal{N}(0, S^{(a)})$ and $S_{n,m}^{(a)} = C_{n,m}^{(a)} - m_a^n m_a^m$. For $n = 0, \dots, K-1$, the causal Volterra recursion evaluates explicitly as
+\begin{equation}
+\lambda_{a,\ell}^n = \omega_{a,\ell}^n - \Delta t \sum_{k=0}^{n-1} R_{n,k}^{(a)}\, g_{a,\ell}^k,
+\end{equation}
+with $R_{n,k}^{(a)} = 0$ for $k \ge n$. Defining $G_{n,m} \equiv \frac{\partial g^n}{\partial \omega^m} \in \mathbb{R}^{2L \times 2L}$ and $\mathbf{R}_{n,k} \equiv \operatorname{diag}(R_{n,k}^{(+)} I_L,\, R_{n,k}^{(-)} I_L)$, differentiating this recursion yields the lower-triangular tangent propagation
+\begin{equation}
+G_{m,m} = J^m,
+\qquad
+G_{n,m} = -J^n\left(\Delta t\sum_{k=m}^{n-1} \mathbf{R}_{n,k}\, G_{k,m}\right) \quad (n > m),
+\end{equation}
+where $J^n \equiv \frac{\partial g^n}{\partial \lambda^n}$ is the local Jacobian. The effective kernels close via
+\begin{equation}
+\hat{B}_{n,m}^{(a)} = \alpha\sum_{\ell=1}^L \mathbb{E}\!\left[g_{a,\ell}^n\, g_{a,\ell}^m\right],
+\qquad
+d_a^n = -\alpha\sum_{\ell=1}^L \mathbb{E}\!\left[g_{a,\ell}^n\,\lambda_{a,\ell}^\star\right],
+\qquad
+M_{n,m}^{(a)} = -\alpha\sum_{\ell=1}^L \mathbb{E}\!\left[\big(G_{n,m}\big)_{(a,\ell),(a,\ell)}\right] \quad (m \le n).
+\end{equation}
+The diagonal $M_{n,n}^{(a)}$ captures the instantaneous friction $-\Gamma_a(t_n)$ exactly, while the strictly subdiagonal entries ($m < n$) already incorporate the retarded memory weight $\Delta t$.
+
+\paragraph{Coordinate sector.}
+The discrete Langevin update $w_a^{n+1} = (1 - \rho\Delta t)w_a^n + \Delta t\,\mu_a^n w_a^\star + \Delta t\sum_{k=0}^n M_{n,k}^{(a)} w_a^k + \Delta t\,\xi_a^n + \Delta\eta_a^n$ with $\Delta\eta_a^n \sim \mathcal{N}(0, 2T\Delta t)$ closes exactly for $n = 0, \dots, K-2$:
+\begin{align}
+R_{n+1,n}^{(a)} &= 1, \qquad
+R_{n+1,m}^{(a)} = (1 - \rho\Delta t)\,R_{n,m}^{(a)} + \Delta t\sum_{k=m+1}^n M_{n,k}^{(a)}\,R_{k,m}^{(a)} \quad (m \le n - 1), \\
+m_a^{n+1} &= (1 - \rho\Delta t)\,m_a^n + \Delta t\, d_a^n, \qquad
+\mu_a^n = d_a^n - \sum_{k=0}^n M_{n,k}^{(a)}\, m_a^k, \\
+C_{n+1,m}^{(a)} &= (1 - \rho\Delta t)\,C_{n,m}^{(a)} + \Delta t\,\mu_a^n m_a^m + \Delta t\sum_{k=0}^n M_{n,k}^{(a)}\,C_{k,m}^{(a)} + \Delta t^2\sum_{k=0}^{m-1}\hat{B}_{n,k}^{(a)}\,R_{m,k}^{(a)} + 2T\Delta t\,\delta_{m,n+1} \quad (m \le n + 1).
+\end{align}
+
+\subsection{Analytical Expression for the Local Jacobian $J = \frac{\partial g}{\partial \lambda}$}
+\label{app:softmax_jac}
+
+In the head basis $(1, 2)$, the local force is $g_{h,\ell} = \Delta\,\phi_{h,\ell}$ with $\phi_{h,\ell} \equiv \frac{\partial z_h}{\partial \lambda_{h,\ell}} = \beta A_{h,\ell}(v_\ell - z_h)$. Since $\frac{\partial \Delta}{\partial \lambda_{h',m}} = \phi_{h',m}$, the product rule gives
+\begin{equation}
+\big(J^{(1,2)}\big)_{(h,\ell),(h',m)} \equiv \frac{\partial g_{h,\ell}}{\partial \lambda_{h',m}} = \phi_{h,\ell}\,\phi_{h',m} + \delta_{hh'}\,\Delta\,\frac{\partial \phi_{h,\ell}}{\partial \lambda_{h,m}}.
+\end{equation}
+Differentiating $\phi_{h,\ell} = \beta A_{h,\ell}(v_\ell - z_h)$ using $\frac{\partial A_{h,\ell}}{\partial \lambda_{h,m}} = \beta A_{h,\ell}(\delta_{\ell m} - A_{h,m})$ and $\frac{\partial z_h}{\partial \lambda_{h,m}} = \beta A_{h,m}(v_m - z_h)$ yields the symmetric second derivative
+\begin{equation}
+\frac{\partial \phi_{h,\ell}}{\partial \lambda_{h,m}} = \beta^2\Big[\delta_{\ell m}\, A_{h,\ell}(v_\ell - z_h) - A_{h,\ell} A_{h,m}\big((v_\ell - z_h) + (v_m - z_h)\big)\Big].
+\end{equation}
+Transforming to the $(+, -)$ eigenbasis via the orthogonal matrix $U = \frac{1}{\sqrt{2}}\begin{pmatrix} I_L & I_L \\ I_L & -I_L \end{pmatrix}$ ($J = U J^{(1,2)} U^\top$) directly produces the four $L \times L$ blocks of $J$ used by the solver:
+\begin{equation}
+J_{++} = \tfrac{1}{2}(J_{11} + J_{22} + J_{12} + J_{21}), \quad
+J_{--} = \tfrac{1}{2}(J_{11} + J_{22} - J_{12} - J_{21}), \quad
+J_{+-} = J_{-+}^\top = \tfrac{1}{2}(J_{11} - J_{22} - J_{12} + J_{21}).
+\end{equation}
+
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}

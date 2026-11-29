@@ -1,0 +1,21 @@
+{
+  "alpha": 10.0,
+  "rho": 0.05,
+  "beta": 2.5,
+  "L": 3,
+  "dt": 0.025,
+  "K": 120,
+  "sigma0": 0.5,
+  "eps0": 0.05,
+  "m_s0": 0.0,
+  "M_mc": 8000,
+  "d": 1000,
+  "n_seeds": 10,
+  "max_iter": 60,
+  "damping": 0.35,
+  "tol": 0.0001,
+  "device": "cuda",
+  "seed": 42,
+  "dmft_runtime_sec": 334.02,
+  "gd_runtime_sec": 5.48
+}

@@ -1,0 +1,24 @@
+{
+  "L": 3,
+  "beta": 2.5,
+  "eta": 0.1,
+  "d_list": [
+    100,
+    200,
+    400,
+    800,
+    1600,
+    3200
+  ],
+  "n_seeds": 100,
+  "eps_thresh": 0.2,
+  "T_max": 200.0,
+  "check_dt": 0.5,
+  "init_std": 0.5,
+  "seed": 0,
+  "m_s_theory": 0.2867,
+  "gamma_theory": 0.6522,
+  "slope_theory": 0.7666,
+  "slope_empirical": 1.0333818478596086,
+  "intercept_empirical": 3.6620531044480344
+}

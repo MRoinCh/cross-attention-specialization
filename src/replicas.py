@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from src.utils import save_experiment
+from src.utils import load_experiment, save_experiment
 
 DTYPE = torch.float64
 SQRT2 = math.sqrt(2.0)
@@ -362,7 +362,7 @@ def _erm_worker(args: tuple[Any, ...]) -> tuple[float, bool, dict[str, float]]:
         W = (0.2 * torch.randn(n_heads, d, generator=g, dtype=DTYPE)).requires_grad_(True)
 
     opt = torch.optim.LBFGS(
-        [W], lr=1.0, max_iter=300, tolerance_grad=1e-9,
+        [W], lr=1.0, max_iter=500, tolerance_grad=1e-9,
         tolerance_change=1e-11, history_size=40, line_search_fn="strong_wolfe",
     )
 
@@ -466,10 +466,15 @@ def run_erm_validation(
         "beta": 2.5,
         "rho": 0.05,
         "d": 500,
-        "n_seeds": 15,
         "M_rs": 4000,
-        "alphas_rs": np.linspace(12.0, 0.5, 24).tolist(),
-        "alphas_emp": [0.5, 1.0, 1.5, 2.0, 2.5, 3.5, 5.0, 7.0, 10.0],
+        "alphas_rs": np.unique(np.concatenate([
+            np.linspace(0.5, 4.5, 41),
+            np.linspace(5.0, 12.0, 15),
+        ]))[::-1].tolist(),
+        "alpha_spec_range": [0.5, 12.0],
+        "n_spec_points": 1200,
+        "alphas_sym": [0.5, 1.0, 1.5, 2.0, 2.5, 3.5, 4.5, 5.5, 7.0, 8.5, 10.0, 12.0],
+        "n_seeds_sym": 10,
         "informed": informed,
         "n_workers": max(1, (os.cpu_count() or 4) - 4),
         "seed": 42,
@@ -481,60 +486,109 @@ def run_erm_validation(
 
     t0 = time.perf_counter()
     alphas_rs_desc = np.sort(np.asarray(cfg["alphas_rs"], dtype=np.float64))[::-1]
-    alphas_emp = np.asarray(cfg["alphas_emp"], dtype=np.float64)
+    alphas_sym = np.asarray(cfg["alphas_sym"], dtype=np.float64)
     d, L, beta, rho = int(cfg["d"]), int(cfg["L"]), float(cfg["beta"]), float(cfg["rho"])
-    n_seeds = int(cfg["n_seeds"])
+    base_seed = int(cfg["seed"])
 
+    # Génération stratifiée des alpha de la branche libre
+    a_min, a_max = map(float, cfg["alpha_spec_range"])
+    n_spec = int(cfg["n_spec_points"])
+    edges = np.linspace(a_min, a_max, n_spec + 1)
+    rng_a = np.random.default_rng(base_seed)
+    alphas_spec = rng_a.uniform(edges[:-1], edges[1:])
+
+    n_seeds_sym = int(cfg["n_seeds_sym"])
     tasks = [
-        (float(a), d, L, beta, rho, 100 * int(round(a * 10)) + s, sym, bool(cfg["informed"]))
-        for a in alphas_emp for s in range(n_seeds) for sym in (False, True)
+        (float(a), d, L, beta, rho, base_seed + 1_000 + i, False, bool(cfg["informed"]))
+        for i, a in enumerate(alphas_spec)
+    ] + [
+        (float(a), d, L, beta, rho, base_seed + 100_000 + 100 * i + s, True, False)
+        for i, a in enumerate(alphas_sym) for s in range(n_seeds_sym)
     ]
-    raw_res: dict[tuple[float, bool], list[dict[str, float]]] = {
-        (float(a), sym): [] for a in alphas_emp for sym in (False, True)
-    }
+
+    raw_spec: list[tuple[float, dict[str, float]]] = []
+    raw_sym: dict[float, list[dict[str, float]]] = {float(a): [] for a in alphas_sym}
 
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["MKL_NUM_THREADS"] = "1"
-    n_workers = min(int(cfg.get("n_workers", 12)), 12)
+    n_workers = min(int(cfg.get("n_workers", 12)), 20)
 
-    print(f"[ERM informed={cfg['informed']}] Running RS + {len(tasks)} ERM tasks on {n_workers} CPU procs...", flush=True)
+    print(
+        f"[ERM informed={cfg['informed']}] Running RS + {len(tasks)} ERM tasks "
+        f"({n_spec} free, {len(alphas_sym) * n_seeds_sym} sym) on {n_workers} CPU procs...",
+        flush=True,
+    )
 
     ctx = mp.get_context("spawn")
     pool = ctx.Pool(processes=n_workers)
     try:
         for done, (a, sym, metrics) in enumerate(pool.imap_unordered(_erm_worker, tasks), 1):
-            raw_res[(a, sym)].append(metrics)
-            if done % 15 == 0 or done == len(tasks):
+            if sym:
+                raw_sym[a].append(metrics)
+            else:
+                raw_spec.append((a, metrics))
+            if done % 25 == 0 or done == len(tasks):
                 print(f"  ERM progress: {done}/{len(tasks)} ({time.perf_counter() - t0:.1f}s)", flush=True)
     finally:
         pool.terminate()
         pool.join()
 
-    print(f"  Computing RS branches in main process ({time.perf_counter() - t0:.1f}s)...", flush=True)
-    rs_sym = _rs_branch_worker((alphas_rs_desc, rho, beta, L, int(cfg["M_rs"]), True, int(cfg["seed"])))[::-1]
-    rs_spec = _rs_branch_worker((alphas_rs_desc, rho, beta, L, int(cfg["M_rs"]), False, int(cfg["seed"])))[::-1]
-    print(f"  RS branches done ({time.perf_counter() - t0:.1f}s)", flush=True)
+    # Tri par alpha croissant pour les résultats de la branche libre
+    raw_spec.sort(key=lambda item: item[0])
 
-    print("[ERM] Pool finished, aggregating and saving...", flush=True)
+    rs_keys = ("m_s", "eps", "S_p", "S_m", "V_p", "V_m", "f_erm", "E_g", "diff")
+    rs_arrays: dict[str, np.ndarray] = {}
+
+    # Réutilisation directe de rs_phase_diagram_1d si disponible et compatible
+    rs_path = Path(raw_dir) / "rs_phase_diagram_1d.npz"
+    reused_rs = False
+    if rs_path.exists():
+        rs_1d, rs_cfg = load_experiment("rs_phase_diagram_1d", raw_dir=raw_dir)
+        same_params = (
+            int(rs_cfg.get("L", -1)) == L
+            and abs(float(rs_cfg.get("beta", -1.0)) - beta) < 1e-12
+            and abs(float(rs_cfg.get("rho", -1.0)) - rho) < 1e-12
+        )
+        if same_params:
+            mask = (rs_1d["alphas"] >= a_min - 1e-9) & (rs_1d["alphas"] <= a_max + 1e-9)
+            rs_arrays["alphas_rs"] = rs_1d["alphas"][mask].copy()
+            for prefix in ("sym", "spec"):
+                for k in rs_keys:
+                    rs_arrays[f"rs_{prefix}_{k}"] = rs_1d[f"{prefix}_{k}"][mask].copy()
+            reused_rs = True
+            print(f"  Reused RS branches from rs_phase_diagram_1d.npz ({mask.sum()} alphas)", flush=True)
+
+    if not reused_rs:
+        print(f"  Computing RS branches on 2 CPU procs ({time.perf_counter() - t0:.1f}s)...", flush=True)
+        with ProcessPoolExecutor(max_workers=2) as ex:
+            fut_sym = ex.submit(_rs_branch_worker, (alphas_rs_desc, rho, beta, L, int(cfg["M_rs"]), True, base_seed))
+            fut_spec = ex.submit(_rs_branch_worker, (alphas_rs_desc, rho, beta, L, int(cfg["M_rs"]), False, base_seed))
+            rs_sym = fut_sym.result()[::-1]
+            rs_spec = fut_spec.result()[::-1]
+        rs_arrays = {
+            "alphas_rs": alphas_rs_desc[::-1].copy(),
+            **_pack_branch(rs_sym, "rs_sym"),
+            **_pack_branch(rs_spec, "rs_spec"),
+        }
+        print(f"  RS branches done ({time.perf_counter() - t0:.1f}s)", flush=True)
 
     arrays: dict[str, np.ndarray] = {
-        "alphas_rs": alphas_rs_desc[::-1].copy(),
-        "alphas_emp": alphas_emp,
-        **_pack_branch(rs_sym, "rs_sym"),
-        **_pack_branch(rs_spec, "rs_spec"),
+        **rs_arrays,
+        "alphas_spec": np.asarray([a for a, _ in raw_spec], dtype=np.float64),
+        "alphas_sym": alphas_sym,
     }
-    for prefix, sym_flag, keys in [
-        ("emp_spec", False, ("m_s", "eps", "S_m", "f_erm", "E_g")),
-        ("emp_sym", True, ("m_s", "f_erm", "E_g")),
-    ]:
-        for k in keys:
-            all_vals = np.asarray(
-                [[r[k] for r in raw_res[(float(a), sym_flag)]] for a in alphas_emp],
-                dtype=np.float64,
-            )
-            arrays[f"{prefix}_{k}_all"] = all_vals
-            arrays[f"{prefix}_{k}_mean"] = all_vals.mean(axis=1)
-            arrays[f"{prefix}_{k}_std"] = all_vals.std(axis=1)
+
+    for k in ("m_s", "eps", "S_m", "f_erm", "E_g"):
+        arrays[f"emp_spec_{k}"] = np.asarray([m[k] for _, m in raw_spec], dtype=np.float64)
+
+    for k in ("m_s", "f_erm", "E_g"):
+        all_vals = np.asarray(
+            [[r[k] for r in raw_sym[float(a)]] for a in alphas_sym],
+            dtype=np.float64,
+        )
+        arrays[f"emp_sym_{k}_all"] = all_vals
+        arrays[f"emp_sym_{k}_mean"] = all_vals.mean(axis=1)
+        arrays[f"emp_sym_{k}_std"] = all_vals.std(axis=1)
 
     cfg["runtime_sec"] = round(time.perf_counter() - t0, 2)
     print(f"[ERM informed={cfg['informed']}] finished in {cfg['runtime_sec']:.1f}s")

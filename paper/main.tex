@@ -26,7 +26,7 @@
 
 \title{\textbf{Non-Equilibrium Field Theory for Multi-Head Attention} \\[0.4em]
 \large Spontaneous Symmetry Breaking and Head Specialization}
-\author{Technical Research Notes}
+\author{Technical Research Notes\\Matéo Roinard-Chauvet}
 \date{}
 
 \begin{document}
@@ -309,7 +309,7 @@ m_\pm^{\mathrm{new}} = \frac{L\, m_\pm + V_\pm\,\mathbb{E}\!\left[r_\pm^\top \la
 \end{equation}
 For $V_\pm^{-1}$, Stein's form $-\frac{\alpha}{\sqrt{S_\pm}}\mathbb{E}[r_\pm^\top \xi_\pm]$ avoids explicit $L \times L$ Hessians whenever $S_\pm > 0$.
 \item \textbf{Continuation in decreasing $\alpha$:} the symmetric-constrained ($m_- = S_- = 0$) and free branches are solved separately by sweeping $\alpha$ downward while propagating the converged state. This captures any hysteresis (first-order transition) and enables direct comparison of $f_{\mathrm{spec}}$ and $f_{\mathrm{sym}}$.
-\item \textbf{Finite-$d$ ERM optimization ($d = 500$):} the normalized objective $\frac{1}{d}\mathcal{H}(W;\mathcal{D})$ is minimized in \texttt{float64} by L-BFGS with strong Wolfe line search (\texttt{strong\_wolfe}) across $15$ independent seeds per $\alpha$. Observables are extracted invariantly under head permutation ($\epsilon = \frac{1}{4}|M_{11} + M_{22} - M_{12} - M_{21}|$) and parallelized across CPU cores with \texttt{torch.set\_num\_threads(1)}.
+\item \textbf{Finite-$d$ ERM optimization ($d = 500$):} the normalized objective $\frac{1}{d}\mathcal{H}(W;\mathcal{D})$ is minimized in \texttt{float64} by L-BFGS with strong Wolfe line search (\texttt{strong\_wolfe}). To resolve the empirical distribution without artificial binning, the free branch is sampled quasi-continuously via $1200$ independent runs stratified uniformly across $\alpha \in [0.5,\, 12.0]$, while the unimodal symmetric-constrained branch is averaged over $10$ seeds per $\alpha$ on a $12$-point grid spanning $[0.5,\, 12.0]$. Observables are extracted invariantly under head permutation ($\epsilon = \frac{1}{4}|M_{11} + M_{22} - M_{12} - M_{21}|$) and parallelized across CPU cores with \texttt{torch.set\_num\_threads(1)}.
 \end{itemize}
 
 \subsection{Phase Diagram and Comparison with Finite-$d$ ERM}
@@ -332,24 +332,24 @@ Figure~\ref{fig:rs_phase_diagram} shows the RS solution as $\alpha$ sweeps from 
 \end{figure}
 
 \paragraph{Cross-validation and statistical--computational gap.}
-Comparing these predictions against finite-$d$ ERM ($d = 500$, $15$ independent seeds per $\alpha$) reveals a striking contrast depending on optimizer initialization:
+Comparing these predictions against finite-$d$ ERM ($d = 500$, $1200$ stratified runs across $\alpha \in [0.5,\, 12]$ on the free branch and $10$ seeds per $\alpha$ on the symmetric branch) reveals a striking contrast depending on optimizer initialization:
 
 \begin{itemize}
-\item \textbf{Isotropic random initialization (Figure~\ref{fig:erm_isotropic}):} the constrained symmetric branch matches the RS theory across the entire range of $\alpha$. On the free branch, agreement is exact at both ends ($\alpha \le 1.0$, where $S_- > 0$ is already measured, by $\alpha = 1.5$, isotropic ERM already lags below the RS specialization curve). In the intermediate window $\alpha \in [2.0,\, 7.0]$, however, the individual seed scatter directly exposes a strongly bimodal, heavy-tailed spread: a fraction of runs jump onto the specialized RS branch while the remaining runs get trapped in spurious local minima near the symmetric branch (with training loss strictly above $f_{\mathrm{ERM}}$, elevated $S_-$, and high generalization error).
-\item \textbf{Informed initialization (Figure~\ref{fig:erm_informed}):} initializing inside the teacher basin ($W(0) = 0.8\,W^\star + \text{noise}$) collapses the seed dispersion completely, and all $15$ empirical $d = 500$ runs fall tightly onto the RS curves over the entire range $\alpha \in [0.5,\, 10]$ for $(m_s, \epsilon)$, $\min\mathcal{H}/d$, and $\mathcal{E}_g$.
+\item \textbf{Isotropic random initialization (Figure~\ref{fig:erm_isotropic}):} the constrained symmetric branch matches the RS theory across the entire range of $\alpha$. On the free branch, agreement is exact at both ends ($\alpha \le 1.0$, where $S_- > 0$ is already measured; by $\alpha = 1.5$, isotropic ERM already lags below the RS specialization curve). In the intermediate window $\alpha \in [2.0,\, 7.0]$ (with rare trapped runs persisting up to $\alpha \approx 10$), however, the quasi-continuous scatter of individual runs directly exposes a strongly bimodal distribution: a fraction of runs jump onto the specialized RS branch while the remaining runs get trapped in spurious local minima near the symmetric branch (with training loss strictly above $f_{\mathrm{ERM}}$, elevated $S_-$, and high generalization error).
+\item \textbf{Informed initialization (Figure~\ref{fig:erm_informed}):} initializing inside the teacher basin ($W(0) = 0.8\,W^\star + \text{noise}$) collapses the dispersion completely, and all $1200$ empirical $d = 500$ runs fall tightly onto the RS curves over the entire range $\alpha \in [0.5,\, 12]$ for $(m_s, \epsilon)$, $\min\mathcal{H}/d$, and $\mathcal{E}_g$.
 \end{itemize}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{fig04_erm_validation_isotropic.pdf}
-\caption{Cross-validation of RS theory vs.\ finite-$d$ ERM ($d = 500$, $15$ seeds, with individual seed outcomes overlaid in light scatter) from an \textbf{isotropic random initialization}. Across $\alpha \in [2,\, 7]$, non-convexity creates a bimodal split between specialized runs and runs trapped in spurious local minima above the RS global minimum.}
+\caption{Cross-validation of RS theory vs.\ finite-$d$ ERM ($d = 500$: $1200$ stratified runs across $\alpha \in [0.5, 12]$ on the free branch; mean $\pm$ std over $10$ seeds per $\alpha$ on the symmetric branch) from an \textbf{isotropic random initialization}. Across $\alpha \in [2,\, 7]$ (with rare traps up to $\alpha \approx 10$), non-convexity creates a clean bimodal split between specialized runs and runs trapped in spurious local minima above the RS global minimum.}
 \label{fig:erm_isotropic}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{fig05_erm_validation_informed.pdf}
-\caption{Cross-validation of RS theory vs.\ finite-$d$ ERM ($d = 500$, $15$ seeds, individual runs overlaid) from an \textbf{informed initialization}. Exact quantitative agreement on $(m_s, \epsilon)$, $f_{\mathrm{ERM}}$, and $\mathcal{E}_g$ validates the RS description of the global minimum and confirms the algorithmic origin of the bimodal traps in Figure~\ref{fig:erm_isotropic}.}
+\caption{Cross-validation of RS theory vs.\ finite-$d$ ERM ($d = 500$: $1200$ stratified runs across $\alpha \in [0.5, 12]$ on the free branch; mean $\pm$ std over $10$ seeds per $\alpha$ on the symmetric branch) from an \textbf{informed initialization}. Exact quantitative agreement on $(m_s, \epsilon)$, $f_{\mathrm{ERM}}$, and $\mathcal{E}_g$ validates the RS description of the global minimum and confirms the algorithmic origin of the bimodal traps in Figure~\ref{fig:erm_isotropic}.}
 \label{fig:erm_informed}
 \end{figure}
 

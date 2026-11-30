@@ -279,8 +279,8 @@ def plot_rs_phase_diagram_1d(
     fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.1))
 
     axes[0].plot(alphas, arr["spec_eps"], "o-", ms=4, color=NAVY, label=r"$\epsilon$ (specialized)")
-    axes[0].plot(alphas, arr["spec_m_s"], "s--", ms=4, color=AMBER, label=r"$m_s$ (specialized)")
-    axes[0].plot(alphas, arr["sym_m_s"], ":", lw=2.2, color=FOREST, label=r"$m_s$ (symmetric)")
+    axes[0].plot(alphas, arr["spec_m_s"], "s--", ms=4, color=FOREST, label=r"$m_s$ (specialized)")
+    axes[0].plot(alphas, arr["sym_m_s"], ":", lw=2.2, color=AMBER, label=r"$m_s$ (symmetric)")
     axes[0].set(xlabel=r"$\alpha = N/d$", ylabel="Overlaps", title="Order parameters")
     axes[0].legend()
 
@@ -288,8 +288,8 @@ def plot_rs_phase_diagram_1d(
     axes[1].axhline(0.0, color="k", ls="--", lw=0.9)
     axes[1].set(xlabel=r"$\alpha = N/d$", ylabel=r"$f_{\mathrm{spec}} - f_{\mathrm{sym}}$", title="Free-energy difference")
 
-    axes[2].plot(alphas, arr["sym_E_g"], "--", color=NAVY, label="Symmetric branch")
-    axes[2].plot(alphas, arr["spec_E_g"], "o-", ms=4, color=AMBER, label="Specialized branch")
+    axes[2].plot(alphas, arr["sym_E_g"], "--", color=AMBER, label="Symmetric branch")
+    axes[2].plot(alphas, arr["spec_E_g"], "o-", ms=4, color=NAVY, label="Specialized branch")
     axes[2].set(xlabel=r"$\alpha = N/d$", ylabel=r"$\mathcal{E}_g$", title="Generalization error")
     axes[2].legend()
 
@@ -316,56 +316,55 @@ def plot_erm_validation(
     arr, cfg = load_experiment(exp_name, raw_dir)
 
     a_rs = arr["alphas_rs"]
-    a_emp = arr["alphas_emp"]
+    a_spec = arr["alphas_spec"]
+    a_sym = arr["alphas_sym"]
     d = cfg["d"]
+
+    scatter_kw = dict(alpha=0.25, s=11, edgecolors="none", zorder=2)
 
     fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.2))
 
-    if "emp_spec_eps_all" in arr:
-        rng_j = np.random.default_rng(0)
-        for i_a, a_val in enumerate(a_emp):
-            n_s = arr["emp_spec_eps_all"].shape[1]
-            jitter = rng_j.uniform(-0.14, 0.14, size=n_s)
-            axes[0].scatter(a_val + jitter, arr["emp_spec_eps_all"][i_a], color=NAVY, alpha=0.55, s=24, edgecolors="white", linewidths=0.4, zorder=3)
-            axes[1].scatter(a_val + jitter, arr["emp_spec_f_erm_all"][i_a], color=NAVY, alpha=0.55, s=24, edgecolors="white", linewidths=0.4, zorder=3)
-            axes[2].scatter(a_val + jitter, arr["emp_spec_E_g_all"][i_a], color=AMBER, alpha=0.55, s=24, edgecolors="white", linewidths=0.4, zorder=3)
-
-    def _med_iqr(mat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        q25, q50, q75 = np.percentile(mat, [25, 50, 75], axis=1)
-        return q50, np.vstack([q50 - q25, q75 - q50])
-    
     # 1. Overlaps
     ax = axes[0]
-    ax.plot(a_rs, arr["rs_spec_eps"], "-", color=NAVY, label=r"RS $\epsilon$")
-    ax.plot(a_rs, arr["rs_spec_m_s"], "-", color=AMBER, label=r"RS $m_s$ (spec.)")
-    ax.plot(a_rs, arr["rs_sym_m_s"], ":", color=FOREST, label=r"RS $m_s$ (sym.)")
-    med_eps, iqr_eps = _med_iqr(arr["emp_spec_eps_all"])
-    ax.errorbar(a_emp, med_eps, yerr=iqr_eps, fmt="o", ms=5.5, color=NAVY, capsize=3, zorder=4, label=rf"ERM $d={d}$ $\epsilon$ (median $\pm$ IQR)")
-    med_ms, iqr_ms = _med_iqr(arr["emp_spec_m_s_all"])
-    ax.errorbar(a_emp, med_ms, yerr=iqr_ms, fmt="o", ms=5.5, color=AMBER, capsize=3, zorder=4, label=rf"ERM $d={d}$ $m_s$ (median $\pm$ IQR)")
-    ax.errorbar(a_emp, arr["emp_sym_m_s_mean"], yerr=arr["emp_sym_m_s_std"], fmt="^", ms=5, color=FOREST)
+    ax.scatter(a_spec, arr["emp_spec_eps"], color=NAVY, label=rf"ERM $d={d}$ $\epsilon$", **scatter_kw)
+    ax.scatter(a_spec, arr["emp_spec_m_s"], color=FOREST, label=rf"ERM $d={d}$ $m_s$", **scatter_kw)
+    ax.plot(a_rs, arr["rs_spec_eps"], "-", color=NAVY, zorder=4, label=r"RS $\epsilon$")
+    ax.plot(a_rs, arr["rs_spec_m_s"], "-", color=FOREST, zorder=4, label=r"RS $m_s$ (spec.)")
+    ax.plot(a_rs, arr["rs_sym_m_s"], ":", color=AMBER, zorder=4, label=r"RS $m_s$ (sym.)")
+    ax.errorbar(
+        a_sym, arr["emp_sym_m_s_mean"], yerr=arr["emp_sym_m_s_std"],
+        fmt="^", ms=5, color=AMBER, capsize=2.5, zorder=5,
+    )
     ax.set(xlabel=r"$\alpha = N/d$", ylabel="Overlaps", title="Order parameters")
-    ax.legend(fontsize=8.0)
 
     # 2. Free energy / training loss
     ax = axes[1]
-    ax.plot(a_rs, arr["rs_spec_f_erm"], "-", color=NAVY, label="RS (spec.)")
-    ax.plot(a_rs, arr["rs_sym_f_erm"], "--", color=FOREST, label="RS (sym.)")
-    med_f, iqr_f = _med_iqr(arr["emp_spec_f_erm_all"])
-    ax.errorbar(a_emp, med_f, yerr=iqr_f, fmt="o", ms=5.5, color=NAVY, capsize=3, zorder=4, label=rf"ERM $d={d}$ (spec., median $\pm$ IQR)")
-    ax.errorbar(a_emp, arr["emp_sym_f_erm_mean"], yerr=arr["emp_sym_f_erm_std"], fmt="^", ms=5, color=FOREST, label=rf"ERM $d={d}$ (sym.)")
+    ax.scatter(a_spec, arr["emp_spec_f_erm"], color=NAVY, label=rf"ERM $d={d}$ (free)", **scatter_kw)
+    ax.plot(a_rs, arr["rs_spec_f_erm"], "-", color=NAVY, zorder=4, label="RS (spec.)")
+    ax.plot(a_rs, arr["rs_sym_f_erm"], "--", color=AMBER, zorder=4, label="RS (sym.)")
+    ax.errorbar(
+        a_sym, arr["emp_sym_f_erm_mean"], yerr=arr["emp_sym_f_erm_std"],
+        fmt="^", ms=5, color=AMBER, capsize=2.5, zorder=5, label=rf"ERM $d={d}$ (sym.)",
+    )
     ax.set(xlabel=r"$\alpha = N/d$", ylabel=r"$f_{\mathrm{ERM}} = \min \mathcal{H}/d$", title="Free energy / Training loss")
-    ax.legend(fontsize=8.0)
 
     # 3. Generalization error
     ax = axes[2]
-    ax.plot(a_rs, arr["rs_spec_E_g"], "-", color=AMBER, label="RS (spec.)")
-    ax.plot(a_rs, arr["rs_sym_E_g"], "--", color=NAVY, label="RS (sym.)")
-    med_e_g, iqr_e_g = _med_iqr(arr["emp_spec_E_g_all"])
-    ax.errorbar(a_emp, med_e_g, yerr=iqr_e_g, fmt="o", ms=5.5, color=AMBER, capsize=3, zorder=4, label=rf"ERM $d={d}$ (spec. median $\pm$ IQR)")
-    ax.errorbar(a_emp, arr["emp_sym_E_g_mean"], yerr=arr["emp_sym_E_g_std"], fmt="^", ms=5, color=NAVY, label=rf"ERM $d={d}$ (sym.)")
+    ax.scatter(a_spec, arr["emp_spec_E_g"], color=NAVY, label=rf"ERM $d={d}$ (free)", **scatter_kw)
+    ax.plot(a_rs, arr["rs_spec_E_g"], "-", color=NAVY, zorder=4, label="RS (spec.)")
+    ax.plot(a_rs, arr["rs_sym_E_g"], "--", color=AMBER, zorder=4, label="RS (sym.)")
+    ax.errorbar(
+        a_sym, arr["emp_sym_E_g_mean"], yerr=arr["emp_sym_E_g_std"],
+        fmt="^", ms=5, color=AMBER, capsize=2.5, zorder=5, label=rf"ERM $d={d}$ (sym.)",
+    )
     ax.set(xlabel=r"$\alpha = N/d$", ylabel=r"$\mathcal{E}_g$", title="Generalization error")
-    ax.legend(fontsize=8.0)
+
+    # Rendre les marqueurs scatter bien visibles dans les légendes malgré alpha=0.35
+    for ax in axes:
+        leg = ax.legend(fontsize=8.0)
+        for handle in leg.legend_handles:
+            if hasattr(handle, "set_alpha"):
+                handle.set_alpha(0.9)
 
     plt.tight_layout()
     _save_fig(fig, fig_name, fig_dir, show=show)

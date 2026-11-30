@@ -95,7 +95,7 @@ def export_dmft_dynamics_explorer(
         by_alpha[f"{float(a):g}"] = {
             "t": _r(t, 3),
             "m_s": _r(arr_sw[f"a{i}_m_s"]),
-            "eps": _r(eps),
+            "eps": _r(eps, 7),
             "E_gen": _r(arr_sw[f"a{i}_E_gen"]),
         }
 

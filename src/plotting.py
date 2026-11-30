@@ -15,7 +15,96 @@ from matplotlib.colors import ListedColormap
 
 from src.utils import load_experiment
 
-# Unified color palette (matches LaTeX accent color RGB(25, 65, 120))
+# Active theme state ("pdf" for LaTeX report, "web" for Quarto / Distill blog)
+_ACTIVE_THEME = "pdf"
+
+THEMES: dict[str, dict[str, object]] = {
+    "pdf": {
+        "colors": {
+            "NAVY": "#194178",     # Matches LaTeX accent RGB(25, 65, 120)
+            "CRIMSON": "#C0392B",
+            "FOREST": "#2E7D32",
+            "AMBER": "#D97706",
+            "SLATE": "#64748B",
+        },
+        "rc": {
+            "font.family": "sans-serif",
+            "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
+            "mathtext.fontset": "stix",
+            "font.size": 10.5,
+            "axes.titlesize": 11.5,
+            "axes.titleweight": "bold",
+            "axes.titlelocation": "center",
+            "axes.labelsize": 10.5,
+            "axes.edgecolor": "#000000",
+            "axes.linewidth": 0.8,
+            "axes.labelcolor": "#000000",
+            "xtick.color": "#000000",
+            "ytick.color": "#000000",
+            "xtick.labelsize": 9.5,
+            "ytick.labelsize": 9.5,
+            "legend.fontsize": 8.5,
+            "legend.frameon": True,
+            "legend.framealpha": 0.9,
+            "legend.edgecolor": "#E2E8F0",
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "grid.alpha": 0.25,
+            "grid.linestyle": "-",
+            "lines.linewidth": 2.0,
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+            "savefig.dpi": 200,
+            "svg.fonttype": "path",
+        },
+    },
+    "web": {
+        "colors": {
+            "NAVY": "#0E6391",     # Matches --accent-dark in site-perso/styles.css
+            "CRIMSON": "#C83E37",
+            "FOREST": "#1F8A70",
+            "AMBER": "#D97706",
+            "SLATE": "#57606A",
+        },
+        "rc": {
+            "font.family": "sans-serif",
+            "font.sans-serif": ["Inter", "DejaVu Sans", "Arial", "Helvetica"],
+            "mathtext.fontset": "stixsans",
+            "font.size": 10.5,
+            "axes.titlesize": 11.5,
+            "axes.titleweight": "semibold",
+            "axes.titlelocation": "left",
+            "axes.titlecolor": "#111827",
+            "axes.titlepad": 10.0,
+            "axes.labelsize": 10.5,
+            "axes.edgecolor": "#CBD5E1",
+            "axes.linewidth": 0.9,
+            "axes.labelcolor": "#57606A",
+            "xtick.color": "#57606A",
+            "ytick.color": "#57606A",
+            "xtick.labelsize": 9.5,
+            "ytick.labelsize": 9.5,
+            "legend.fontsize": 8.5,
+            "legend.frameon": False,
+            "legend.labelcolor": "#24292F",
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "grid.color": "#E2E8F0",
+            "grid.alpha": 0.85,
+            "grid.linewidth": 0.7,
+            "grid.linestyle": "-",
+            "lines.linewidth": 2.2,
+            "figure.facecolor": "none",
+            "axes.facecolor": "none",
+            "savefig.dpi": 200,
+            "svg.fonttype": "path",  # Renders STIX math identically on all browsers
+        },
+    },
+}
+
+# Module-level palette updated dynamically by set_plot_style()
 NAVY = "#194178"
 CRIMSON = "#C0392B"
 FOREST = "#2E7D32"
@@ -23,39 +112,48 @@ AMBER = "#D97706"
 SLATE = "#64748B"
 
 
-def set_plot_style() -> None:
-    """Apply a clean, consistent academic style across all figures."""
-    plt.rcParams.update({
-        "font.family": "sans-serif",
-        "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
-        "mathtext.fontset": "stix",
-        "font.size": 10.5,
-        "axes.titlesize": 11.5,
-        "axes.titleweight": "bold",
-        "axes.labelsize": 10.5,
-        "legend.fontsize": 8.5,
-        "legend.frameon": True,
-        "legend.framealpha": 0.9,
-        "legend.edgecolor": "#E2E8F0",
-        "xtick.labelsize": 9.5,
-        "ytick.labelsize": 9.5,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "axes.grid": True,
-        "grid.alpha": 0.25,
-        "grid.linestyle": "-",
-        "lines.linewidth": 2.0,
-        "savefig.dpi": 200,
-        "svg.fonttype": "none",  # Keeps text crisp and selectable in Quarto SVGs
-    })
+def set_plot_style(theme: str | None = None) -> None:
+    """Apply a consistent academic ('pdf') or Distill-inspired ('web') Matplotlib style."""
+    global _ACTIVE_THEME, NAVY, CRIMSON, FOREST, AMBER, SLATE
+
+    if theme is not None:
+        if theme not in THEMES:
+            raise ValueError(f"Unknown theme '{theme}'. Expected one of {list(THEMES)}.")
+        _ACTIVE_THEME = theme
+
+    spec = THEMES[_ACTIVE_THEME]
+    colors = spec["colors"]
+    assert isinstance(colors, dict)
+    NAVY = colors["NAVY"]
+    CRIMSON = colors["CRIMSON"]
+    FOREST = colors["FOREST"]
+    AMBER = colors["AMBER"]
+    SLATE = colors["SLATE"]
+
+    plt.rcdefaults()
+    plt.rcParams.update(spec["rc"])
 
 
-def _save_fig(fig: plt.Figure, fig_name: str, fig_dir: str | Path, show: bool = True) -> None:
+def _save_fig(
+    fig: plt.Figure,
+    fig_name: str,
+    fig_dir: str | Path,
+    show: bool = True,
+    theme: str | None = None,
+) -> None:
+    active = _ACTIVE_THEME if theme is None else theme
     out_dir = Path(fig_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_dir / f"{fig_name}.pdf", bbox_inches="tight")
-    fig.savefig(out_dir / f"{fig_name}.svg", bbox_inches="tight")
-    print(f"[figure] saved {fig_name}.pdf & .svg")
+
+    if active == "pdf":
+        fig.savefig(out_dir / f"{fig_name}.pdf", bbox_inches="tight", transparent=False)
+        print(f"[figure:pdf] saved {fig_name}.pdf")
+    elif active == "web":
+        fig.savefig(out_dir / f"{fig_name}.svg", bbox_inches="tight", transparent=True)
+        print(f"[figure:web] saved {fig_name}.svg")
+    else:
+        raise ValueError(f"Unknown theme '{active}'.")
+
     if show:
         plt.show()
     else:
@@ -303,13 +401,13 @@ def plot_rs_phase_diagram_2d(
             ax.spines[sp].set_visible(True)
 
     ax = axes[0, 0]
-    im1 = ax.pcolormesh(A_grid, B_grid, eps_eq, shading="nearest", cmap="inferno", vmin=0.0, vmax=0.5)
+    im1 = ax.pcolormesh(A_grid, B_grid, eps_eq, shading="nearest", cmap="inferno", vmin=0.0, vmax=0.5, rasterized=True)
     ax.contour(A_grid, B_grid, eps_eq, levels=[eps_thresh, 0.15, 0.30, 0.40], colors="white", linewidths=1.0, alpha=0.85)
     ax.set(xlabel=r"$\alpha = N/d$", ylabel=r"$\beta$ (softmax)", title=r"Equilibrium specialization $\epsilon(\alpha, \beta)$")
     plt.colorbar(im1, ax=ax, label=r"$\epsilon$")
 
     ax = axes[0, 1]
-    im2 = ax.pcolormesh(A_grid, B_grid, Sm_eq, shading="nearest", cmap="viridis")
+    im2 = ax.pcolormesh(A_grid, B_grid, Sm_eq, shading="nearest", cmap="viridis", rasterized=True)
     ax.contour(A_grid, B_grid, eps_eq, levels=[eps_thresh], colors="white", linestyles="--", linewidths=1.4)
     ax.set(xlabel=r"$\alpha = N/d$", ylabel=r"$\beta$ (softmax)", title=r"Noise decorrelation $S_-(\alpha, \beta)$")
     plt.colorbar(im2, ax=ax, label=r"$S_-$")
@@ -317,7 +415,7 @@ def plot_rs_phase_diagram_2d(
 
     ax = axes[1, 0]
     cmap_phase = ListedColormap(["#D5DCE6", "#F4B942", NAVY])
-    im3 = ax.pcolormesh(A_grid, B_grid, phase, shading="nearest", cmap=cmap_phase, vmin=-0.5, vmax=2.5)
+    im3 = ax.pcolormesh(A_grid, B_grid, phase, shading="nearest", cmap=cmap_phase, vmin=-0.5, vmax=2.5, rasterized=True)
     cbar = plt.colorbar(im3, ax=ax, ticks=[0, 1, 2])
     cbar.ax.set_yticklabels(["Symmetric", "Decorrelated\n($S_- > 0$)", "Specialized\n($\\epsilon > 0$)"])
     ax.set(xlabel=r"$\alpha = N/d$", ylabel=r"$\beta$ (softmax)", title="Static phase diagram (RS)")
@@ -694,20 +792,26 @@ def generate_all_figures(
     raw_dir: str | Path = "results/raw",
     fig_dir: str | Path = "results/figures",
     show: bool = False,
+    themes: tuple[str, ...] = ("pdf", "web"),
 ) -> None:
-    """Regenerate all 15 figures (.pdf and .svg) from saved simulation outputs."""
-    plot_online_trajectories(raw_dir, fig_dir, show=show)
-    plot_escape_scaling(raw_dir, fig_dir, show=show)
-    plot_rs_phase_diagram_1d(raw_dir, fig_dir, show=show)
-    plot_erm_validation(informed=False, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
-    plot_erm_validation(informed=True, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
-    plot_rs_phase_diagram_2d(raw_dir, fig_dir, show=show)
-    plot_rs_L_study(raw_dir, fig_dir, show=show)
-    plot_dmft_vs_gd(10.0, fig_index=8, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
-    plot_dmft_vs_gd(4.0, fig_index=9, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
-    plot_dmft_vs_gd(1.0, fig_index=10, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
-    plot_two_time_kernels(4.0, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
-    plot_dmft_alpha_sweep(raw_dir, fig_dir, show=show)
-    plot_dmft_hyperparam_study(raw_dir, fig_dir, show=show)
-    plot_noise_study(2.5, fig_index=14, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
-    plot_noise_study(4.0, fig_index=15, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+    """Regenerate all 15 figures (.pdf with 'pdf' theme, .svg with 'web' theme)."""
+    try:
+        for theme in themes:
+            set_plot_style(theme)
+            plot_online_trajectories(raw_dir, fig_dir, show=show)
+            plot_escape_scaling(raw_dir, fig_dir, show=show)
+            plot_rs_phase_diagram_1d(raw_dir, fig_dir, show=show)
+            plot_erm_validation(informed=False, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+            plot_erm_validation(informed=True, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+            plot_rs_phase_diagram_2d(raw_dir, fig_dir, show=show)
+            plot_rs_L_study(raw_dir, fig_dir, show=show)
+            plot_dmft_vs_gd(10.0, fig_index=8, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+            plot_dmft_vs_gd(4.0, fig_index=9, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+            plot_dmft_vs_gd(1.0, fig_index=10, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+            plot_two_time_kernels(4.0, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+            plot_dmft_alpha_sweep(raw_dir, fig_dir, show=show)
+            plot_dmft_hyperparam_study(raw_dir, fig_dir, show=show)
+            plot_noise_study(2.5, fig_index=14, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+            plot_noise_study(4.0, fig_index=15, raw_dir=raw_dir, fig_dir=fig_dir, show=show)
+    finally:
+        set_plot_style("pdf")

@@ -10,14 +10,14 @@ The study covers both the minimal two-head model ($H = K = 2$, Sections 1–4) a
 
 For the reference configuration ($L = 3$, $\beta = 2.5$, $\rho_0 = 0.05$):
 
-| Regime / Section | Core Method | Threshold / Scale | Key Phenomenology |
-| :--- | :--- | :--- | :--- |
-| **Online ($H=K=2$, Sec. 1)** | Closed ODEs, linear stability | $N_{\mathrm{esc}} \sim \frac{d \ln d}{2\eta\gamma}$ | Unstable symmetric plateau ($\gamma > 0$), logarithmic escape time |
-| **Static ($H=K=2$, Sec. 2)** | RS replicas, Moreau envelope | $\alpha_{\mathrm{stat}} \approx 0.85$ ($\epsilon \ge 0.02$) | Continuous 2nd-order transition, early orthogonal noise decorrelation ($S_- > 0$) |
-| **DMFT ($H=K=2$, Sec. 3–4)** | MSRJD, Volterra, tangent Picard | $\gamma_{\mathrm{dyn}} = 0$ at $\alpha \approx 1.3\text{--}1.4$ | Critical slowing down on $\alpha \in [1.5, 5.5]$, bimodal ERM trapping, rapid takeoff for $\alpha \gtrsim 6$ |
-| **Complexity ($H=K \ge 3$, Sec. 5)** | $S_K$ Landau, partial RS ($S_1 \times S_2$), linearized DMFT | $\alpha/K \approx 0.55\text{--}0.68$ (dynamical onset) | Cubic asymmetry $\kappa(K) > 0$, metastable decorrelated branch, partial ERM traps, $\alpha/K$ collapse & Onsager compensation |
-| **Overparam. & Extensions (Sec. 6)** | $S_K \wr S_m$ 3-mode RS/DMFT, variational & cascade ODEs | $m \to \infty$ finite limit; $\gamma_s \propto \beta^4 \nu_s^2$ | Collapse of bimodal traps, $1/m$ Gauss–Newton friction reduction, geometric frustration ($H=3, K=2$), sequential saddle-to-saddle cascades |
-| **Trainable $a_h \in \mathbb{R}$ (Sec. 7)** | Exact $L_2$ pruning, 2-timescale ODEs, self-averaging RS/DMFT | $\lambda_m^\star = m(m+1)$; $\tilde{\lambda}_c = 1$; $\alpha_{\mathrm{prune}}(\lambda)$ | 1st-order pruning–splitting staircase (2nd-order as $m \to \infty$), winner-take-all instability ($\kappa_a$), data-induced pruning transition |
+| Regime / Section | Core Method | Key Phenomenology |
+| :--- | :---  | :--- |
+| **Online ($H=K=2$, Sec. 1)** | Closed ODEs, linear stability | Unstable symmetric plateau ($\gamma > 0$), logarithmic escape time |
+| **Static ($H=K=2$, Sec. 2)** | RS replicas, Moreau envelope | Continuous 2nd-order transition, early orthogonal noise decorrelation ($S_- > 0$) |
+| **DMFT ($H=K=2$, Sec. 3–4)** | MSRJD, Volterra, tangent Picard | Critical slowing down on $\alpha \in [1.5, 5.5]$, bimodal ERM trapping, rapid takeoff for $\alpha \gtrsim 6$ |
+| **Complexity ($H=K \ge 3$, Sec. 5)** | $S_K$ Landau, partial RS ($S_1 \times S_2$), linearized DMFT | Cubic asymmetry $\kappa(K) > 0$, metastable decorrelated branch, partial ERM traps, $\alpha/K$ collapse & Onsager compensation |
+| **Overparam. & Extensions (Sec. 6)** | $S_K \wr S_m$ 3-mode RS/DMFT, variational & cascade ODEs | Collapse of bimodal traps, $1/m$ Gauss–Newton friction reduction, geometric frustration ($H=3, K=2$), sequential saddle-to-saddle cascades |
+| **Trainable $a_h \in \mathbb{R}$ (Sec. 7)** | Exact $L_2$ pruning, 2-timescale ODEs, self-averaging RS/DMFT | 1st-order pruning–splitting staircase (2nd-order as $m \to \infty$), winner-take-all instability ($\kappa_a$), data-induced pruning transition |
 
 ---
 

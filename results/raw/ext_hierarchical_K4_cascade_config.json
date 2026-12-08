@@ -1,0 +1,25 @@
+{
+  "K": 4,
+  "H": 4,
+  "norms": [
+    1.0,
+    0.7,
+    0.45,
+    0.25
+  ],
+  "d": 1000,
+  "L": 3,
+  "beta": 2.5,
+  "rho0": 0.0,
+  "batch_size": 50,
+  "eta_w": 2.5,
+  "tau_max": 85.0,
+  "log_every": 100,
+  "sigma0": 0.01,
+  "n_seeds": 64,
+  "N_test": 3000,
+  "device": "cuda",
+  "seed": 42,
+  "eta_eff": 0.05,
+  "runtime_sec": 439.44
+}

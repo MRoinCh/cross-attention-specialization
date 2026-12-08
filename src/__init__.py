@@ -1,5 +1,9 @@
 """High-dimensional theory of multi-head cross-attention specialization."""
 
+import os
+
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
 from src.dmft import (
     run_alpha_sweep_dmft,
     run_dmft_vs_gd_experiment,

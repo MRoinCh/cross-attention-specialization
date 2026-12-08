@@ -680,8 +680,8 @@ def run_dmft_vs_gd_experiment(
         "eps0": 0.05,
         "m_s0": 0.0,
         "M_mc": 8000,
-        "d": 1000,
-        "n_seeds": 10,
+        "d": 2000,
+        "n_seeds": 16,
         "max_iter": 60,
         "damping": 0.35,
         "tol": 1e-4,
@@ -825,8 +825,8 @@ def run_hyperparam_study_dmft(
     """Measure sensitivity of DMFT trajectories to weight decay rho and softmax beta (Figure 13)."""
     cfg = {
         "alpha": 4.0,
-        "rhos": [0.005, 0.01, 0.025, 0.05, 0.10, 0.15, 0.25],
-        "betas": [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.5],
+        "rhos": [0.005, 0.01, 0.025, 0.05, 0.10, 0.15, 0.25, 0.40, 0.60, 1.0, 1.5],
+        "betas": [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 4.0, 4.5],
         "L": 3,
         "dt": 0.04,
         "K": 120,

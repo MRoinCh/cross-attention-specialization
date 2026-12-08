@@ -317,7 +317,7 @@ def run_escape_time_scaling(
         "L": 3,
         "beta": 2.5,
         "eta": 0.10,
-        "d_list": [100, 200, 400, 800, 1600, 3200],
+        "d_list": [100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200],
         "n_seeds": 100,
         "eps_thresh": 0.20,
         "T_max": 200.0,
@@ -484,7 +484,7 @@ def run_online_ensemble(
         "T_max": 130.0,
         "dt_ode": 0.2,
         "init_std": 0.2,
-        "n_seeds": 20,
+        "n_seeds": 80,
         "M_mc": 15000,
         "N_test": 1500,
         "n_workers": max(1, (os.cpu_count() or 4) - 4),
@@ -518,8 +518,8 @@ def run_online_ensemble(
 
     # Closed ODE initialization
     eps_rms = init_std / (2.0 * math.sqrt(d))
-    eps_geom = eps_rms * math.exp(-0.5 * (0.5772156649 + math.log(2.0)))
-    m_cur = torch.tensor([[eps_geom, -eps_geom], [-eps_geom, eps_geom]], dtype=torch.float32)
+    eps_med = eps_rms * 0.67448975
+    m_cur = torch.tensor([[eps_med, -eps_med], [-eps_med, eps_med]], dtype=torch.float32)
     C_cur = (init_std ** 2) * torch.eye(2, dtype=torch.float32)
 
     gen = torch.Generator(device="cpu").manual_seed(int(cfg["seed"]))

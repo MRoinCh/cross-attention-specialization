@@ -6,10 +6,10 @@
   "T_max": 130.0,
   "dt_ode": 0.2,
   "init_std": 0.2,
-  "n_seeds": 20,
+  "n_seeds": 80,
   "M_mc": 15000,
   "N_test": 1500,
   "n_workers": 20,
   "seed": 42,
-  "runtime_sec": 44.86
+  "runtime_sec": 131.16
 }

@@ -1,0 +1,19 @@
+{
+  "K": 2,
+  "m": 8,
+  "H": 16,
+  "L": 3,
+  "beta": 2.5,
+  "rho0": 0.05,
+  "rho_a": 0.05,
+  "d": 350,
+  "alphas": [
+    4.0
+  ],
+  "n_seeds": 100,
+  "informed": false,
+  "trainable_a": false,
+  "n_workers": 10,
+  "seed": 42,
+  "runtime_sec": 35.25
+}
